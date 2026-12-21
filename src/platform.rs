@@ -101,11 +101,19 @@ pub fn copy_png_file_to_clipboard(_path: &Path) -> Result<(), String> {
 /// Opens a directory in the OS file manager (Finder on macOS, Explorer on Windows, xdg-open on Linux).
 pub fn open_folder(path: &Path) {
     #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(path).spawn();
+    let _ = Command::new("/usr/bin/open").arg(path).spawn();
 
     #[cfg(target_os = "windows")]
     let _ = Command::new("explorer").arg(path).spawn();
 
     #[cfg(all(unix, not(target_os = "macos")))]
     let _ = Command::new("xdg-open").arg(path).spawn();
+}
+
+/// Opens macOS System Settings directly to Privacy & Security → Screen Recording.
+pub fn open_screen_recording_settings() {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        .spawn();
 }

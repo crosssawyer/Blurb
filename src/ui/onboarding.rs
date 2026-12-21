@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use rune::{
     Color, Cursor, DragPayload, El, PayloadDragOutcome, PayloadHover, Pixels, Shadow, SurfaceFit,
-    Transition, Tx, col, el, row, spacer, text,
+    Transition, col, el, row, spacer, text,
 };
 
 use crate::model::{BindSlot, HudDensity, HudPosition};
+use crate::platform::open_screen_recording_settings;
 use crate::ui::actions::{
     InboxState, demo_preview_thumb, preview_hud, reset_keybinds, set_hud_density, set_theme,
     trigger_screen_capture,
@@ -281,10 +282,8 @@ fn step_welcome(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                     .px(11.0)
                     .center()
                     .press_scale(0.97)
-                    .on_press(|s: &mut InboxState, tx: &mut Tx| {
-                        let _ = tx.open_url(
-                            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-                        );
+                    .on_press(|s: &mut InboxState| {
+                        open_screen_recording_settings();
                         s.banner = Some("Opened Screen Recording settings".into());
                     })
                     .child(text("Open Settings ↗").font(ty.small).color(p.text)),
