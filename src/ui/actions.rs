@@ -305,6 +305,9 @@ pub fn preview_hud(s: &mut InboxState) {
             n.last_capture_dims = dims;
             n.last_capture_app = app;
             n.last_thumb = Some(thumb);
+            n.pulling_thumb = false;
+            n.pull_anchor = None;
+            n.pull_delta = [0.0, 0.0];
             n.dragging_thumb = false;
             n.mode = NotchMode::Captured;
             n.schedule_auto_hide(hide_secs);
@@ -562,6 +565,9 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 n.last_capture_dims = (px_w, px_h);
                 n.last_capture_app = source_app;
                 n.last_thumb = thumb_px;
+                n.pulling_thumb = false;
+                n.pull_anchor = None;
+                n.pull_delta = [0.0, 0.0];
                 n.dragging_thumb = false;
                 n.pop_progress = None;
                 n.mode = NotchMode::Captured;

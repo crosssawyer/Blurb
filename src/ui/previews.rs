@@ -16,8 +16,8 @@ use crate::ui::actions::{InboxState, PreviewScene, begin_annotate_in_inbox};
 use crate::ui::capture_overlay::CaptureOverlayState;
 use crate::ui::icons::icon_close;
 use crate::ui::notch::{
-    NotchMode, NotchState, bubble_pop_layer, notch_dimensions, notch_ear, notch_popout_dimensions,
-    notch_scene_backdrop,
+    NotchMode, NotchState, notch_bubble_matrix, notch_dimensions, notch_ear,
+    notch_popout_dimensions, notch_scene_backdrop, pull_tension_layer,
 };
 use crate::ui::settings::SettingsTab;
 use crate::updates::ReleaseUpdate;
@@ -111,8 +111,8 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
     ("notch-pop", |s| {
         setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard);
         if let Some(ns) = &mut s.preview_notch {
-            ns.dragging_thumb = true;
-            ns.pop_progress = Some(0.32);
+            ns.pulling_thumb = true;
+            ns.pull_delta = [-12.0, 28.0];
         }
     }),
     ("notch-popout-compact", |s| {
@@ -315,15 +315,22 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
     let (w, h, r_bot) = notch_popout_dimensions(&ns.mode, ns.density, ns.geom);
 
     let thumb = |tw: f32, th: f32| {
+        let active = ns.pulling_thumb || ns.dragging_thumb;
         let base = el()
             .size(tw, th)
             .radius(5.0)
             .continuous_corners()
             .clip_rounded(5.0)
             .fill(p.well)
-            .border(1.0, if ns.dragging_thumb { p.primary_top } else { p.border })
-            .scale(if ns.dragging_thumb { 0.84 } else { 1.0 })
-            .opacity(if ns.dragging_thumb { 0.34 } else { 1.0 });
+            .border(1.0, p.border)
+            .scale(if active { 0.90 } else { 1.0 })
+            .opacity(if ns.pulling_thumb {
+                0.20
+            } else if ns.dragging_thumb {
+                0.28
+            } else {
+                1.0
+            });
         if let Some(px) = &ns.last_thumb {
             base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {
@@ -399,12 +406,12 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                             .center_y()
                             .child(
                                 text(if ns.dragging_thumb {
-                                    "Drop anywhere"
+                                    "Dragging"
                                 } else {
                                     "Copied"
                                 })
                                 .font(ty.label)
-                                .color(if ns.dragging_thumb { p.primary_top } else { p.text }),
+                                .color(if ns.dragging_thumb { p.text_secondary } else { p.text }),
                             ),
                     )
                     .child(camera_gap)
@@ -551,13 +558,14 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
             .child(
                 row()
                     .items_start()
+                    .transform_matrix(notch_bubble_matrix(ns))
                     .child(notch_ear(true))
                     .child(body)
                     .child(notch_ear(false)),
             ),
     );
-    if let Some(pop) = bubble_pop_layer(ns, p) {
-        root = root.child(pop);
+    if let Some(pull) = pull_tension_layer(ns, p) {
+        root = root.child(pull);
     }
     root
 }
@@ -568,15 +576,22 @@ fn render_floating_preview(ns: &NotchState) -> El {
     let (w, h) = notch_dimensions(&ns.mode, ns.density);
 
     let thumb = |tw: f32, th: f32| {
+        let active = ns.pulling_thumb || ns.dragging_thumb;
         let base = el()
             .size(tw, th)
             .radius(5.0)
             .continuous_corners()
             .clip_rounded(5.0)
             .fill(p.well)
-            .border(1.0, if ns.dragging_thumb { p.primary_top } else { p.border })
-            .scale(if ns.dragging_thumb { 0.84 } else { 1.0 })
-            .opacity(if ns.dragging_thumb { 0.34 } else { 1.0 });
+            .border(1.0, p.border)
+            .scale(if active { 0.90 } else { 1.0 })
+            .opacity(if ns.pulling_thumb {
+                0.20
+            } else if ns.dragging_thumb {
+                0.28
+            } else {
+                1.0
+            });
         if let Some(px) = &ns.last_thumb {
             base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {
