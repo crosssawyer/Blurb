@@ -1,14 +1,15 @@
-//! Clean, minimalist Annotation & Privacy Blur Studio.
+//! Centered, tactile Annotation & Privacy Blur Studio for Blurb.
 
 use rune::{
     Color, Cursor, El, Key, KeyEvent, LineCap, Phase, Pixels, Shape, SurfaceFit, TextEdit,
-    TextStyle, Tx, canvas, col, el, row, spacer, text, text_input,
+    TextStyle, Tx, canvas, col, el, row, text, text_input,
 };
 
 use crate::store::{Annotation, ToolKind};
 use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, font_body, font_label, h_seam, v_seam,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, button_contact_shadow, font_body,
+    font_label, grain_overlay, h_seam, inset_recess, inset_top_light, style_primary_btn,
 };
 
 pub struct AnnotateSession {
@@ -99,29 +100,37 @@ fn draw_annotations_shape(
 
 fn tool_button(tool: ToolKind, active: bool, p: Palette) -> El {
     let label = tool_label(tool);
-    row()
+    let mut b = row()
         .key(tool.as_str())
         .role("button")
         .label(label)
         .h(25.0)
-        .px(10.0)
+        .px(11.0)
         .center()
-        .radius(R_CTRL - 1.0)
-        .fill(if active { p.panel } else { Color::TRANSPARENT })
-        .hover(if active { p.panel } else { p.surface_hover })
-        .border(1.0, if active { p.border_strong } else { Color::TRANSPARENT })
+        .radius(5.0)
+        .continuous_corners()
         .press_scale(0.97)
         .motion(SPRING_SNAPPY)
         .on_press(move |s: &mut InboxState| {
             if let Some(ann) = &mut s.annotating {
                 ann.tool = tool;
             }
-        })
-        .child(
-            text(label)
-                .font(font_label())
-                .color(if active { p.text } else { p.text_secondary }),
-        )
+        });
+    if active {
+        b = b
+            .fill(p.panel_bot)
+            .gradient(p.panel_top, p.panel_bot)
+            .border_gradient(1.0, p.border_top, p.border_bot)
+            .box_shadow(inset_top_light(p))
+            .box_shadow(button_contact_shadow(p));
+    } else {
+        b = b.fill(Color::TRANSPARENT).hover(p.surface_hover);
+    }
+    b.child(
+        text(label)
+            .font(font_label())
+            .color(if active { p.text } else { p.text_secondary }),
+    )
 }
 
 pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
@@ -130,80 +139,94 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
         return el();
     };
     let (sw, sh) = ann.stage_size;
-
-    let left_pad = if leading_inset > 0.0 {
-        leading_inset + 14.0
-    } else {
-        16.0
-    };
+    let side_w = (leading_inset + 76.0).max(150.0);
 
     let tool_strip = row()
-        .padding(2.0)
+        .padding(3.0)
         .gap(2.0)
-        .radius(R_CTRL)
+        .radius(7.0)
+        .continuous_corners()
         .fill(p.well)
-        .border(1.0, p.border)
+        .box_shadow(inset_recess(p))
         .child(tool_button(ToolKind::Arrow, ann.tool == ToolKind::Arrow, p))
         .child(tool_button(ToolKind::Rect, ann.tool == ToolKind::Rect, p))
         .child(tool_button(ToolKind::Blur, ann.tool == ToolKind::Blur, p))
         .child(tool_button(ToolKind::Highlight, ann.tool == ToolKind::Highlight, p));
 
+    let hdr_hover = if s.theme == ThemePreset::MatteClay {
+        Color::WHITE.alpha(0.14)
+    } else {
+        p.surface
+    };
+
     let toolbar = row()
         .key("ann-toolbar")
         .w_full()
         .h(46.0)
-        .pl(left_pad)
-        .pr(16.0)
-        .gap(10.0)
+        .px(16.0)
         .center_y()
-        .fill(p.panel)
+        .fill(p.header_bg)
         .window_drag()
         .child(
             row()
-                .key("ann-back")
-                .role("button")
-                .h(26.0)
-                .px(9.0)
-                .center()
-                .radius(R_CTRL)
-                .hover(p.surface)
-                .on_press(|s: &mut InboxState| s.annotating = None)
-                .child(text("← Back").font(font_label()).color(p.text_secondary)),
+                .w(side_w)
+                .pl(if leading_inset > 0.0 { leading_inset } else { 0.0 })
+                .center_y()
+                .child(
+                    row()
+                        .key("ann-back")
+                        .role("button")
+                        .h(26.0)
+                        .px(9.0)
+                        .center()
+                        .radius(R_CTRL)
+                        .continuous_corners()
+                        .hover(hdr_hover)
+                        .on_press(|s: &mut InboxState| s.annotating = None)
+                        .child(text("← Back").font(font_label()).color(p.header_muted)),
+                ),
         )
-        .child(v_seam(p, 16.0))
-        .child(tool_strip)
-        .child(spacer())
+        .child(row().grow(1.0).center().child(tool_strip))
         .child(
             row()
-                .key("ann-undo")
-                .role("button")
-                .h(26.0)
-                .px(9.0)
-                .center()
-                .radius(R_CTRL)
-                .hover(p.surface)
-                .on_press(|s: &mut InboxState| {
-                    if let Some(a) = &mut s.annotating {
-                        a.annotations.pop();
-                    }
-                })
-                .child(text("Undo").font(font_label()).color(p.text_secondary)),
-        )
-        .child(
-            row()
-                .key("ann-clear")
-                .role("button")
-                .h(26.0)
-                .px(9.0)
-                .center()
-                .radius(R_CTRL)
-                .hover(p.surface)
-                .on_press(|s: &mut InboxState| {
-                    if let Some(a) = &mut s.annotating {
-                        a.annotations.clear();
-                    }
-                })
-                .child(text("Clear").font(font_label()).color(p.text_secondary)),
+                .w(side_w)
+                .justify_end()
+                .center_y()
+                .gap(4.0)
+                .child(
+                    row()
+                        .key("ann-undo")
+                        .role("button")
+                        .h(26.0)
+                        .px(9.0)
+                        .center()
+                        .radius(R_CTRL)
+                        .continuous_corners()
+                        .hover(hdr_hover)
+                        .on_press(|s: &mut InboxState| {
+                            if let Some(a) = &mut s.annotating {
+                                a.annotations.pop();
+                            }
+                        })
+                        .child(text("Undo").font(font_label()).color(p.header_muted)),
+                )
+                .child(
+                    row()
+                        .key("ann-clear")
+                        .role("button")
+                        .h(26.0)
+                        .px(9.0)
+                        .center()
+                        .radius(R_CTRL)
+                        .continuous_corners()
+                        .hover(hdr_hover)
+                        .on_press(|s: &mut InboxState| {
+                            if let Some(a) = &mut s.annotating {
+                                a.annotations.clear();
+                            }
+                        })
+                        .child(text("Clear").font(font_label()).color(p.header_muted)),
+                ),
         );
 
     let shape = draw_annotations_shape(&ann.annotations, ann.active_drag.as_ref(), sw, sh, p);
@@ -255,8 +278,9 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
             el().key("ann-stage")
                 .size(sw, sh)
                 .radius(R_CARD)
+                .continuous_corners()
                 .clip_rounded(R_CARD)
-                .border(1.0, p.border_strong)
+                .border_gradient(1.0, p.border_top, p.border_bot)
                 .fill(Color::BLACK)
                 .child(el().w_full().h_full().pixels_fit(&ann.preview_pixels, SurfaceFit::Fill))
                 .child(draw_layer.absolute(0.0, 0.0)),
@@ -285,15 +309,16 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
 
     let add_todo_on = ann.add_to_todo || !ann.note.text.trim().is_empty();
     let todo_check = el()
-        .size(14.0, 14.0)
-        .radius(3.5)
+        .size(15.0, 15.0)
+        .radius(4.0)
+        .continuous_corners()
         .center()
-        .fill(if add_todo_on { p.accent } else { Color::TRANSPARENT })
-        .border(1.25, if add_todo_on { p.accent } else { p.border_strong })
+        .fill(if add_todo_on { p.check_fill } else { Color::TRANSPARENT })
+        .border(1.25, if add_todo_on { p.check_fill } else { p.border_strong })
         .children(add_todo_on.then(|| {
             text("✓")
-                .font(TextStyle::new(9.5, 750.0))
-                .color(Color::WHITE)
+                .font(TextStyle::new(9.5, 720.0))
+                .color(p.check_ink)
         }));
 
     let footer = row()
@@ -303,18 +328,20 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
         .py(11.0)
         .gap(10.0)
         .center_y()
-        .fill(p.panel)
+        .fill(p.panel_top)
         .child(
             row()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .h(32.0)
-                .px(10.0)
+                .px(11.0)
                 .center_y()
                 .radius(R_CTRL)
-                .fill(p.bg)
+                .continuous_corners()
+                .fill(p.well)
                 .border(1.0, p.border_strong)
+                .box_shadow(inset_recess(p))
                 .child(note_input),
         )
         .child(
@@ -327,6 +354,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                 .gap(7.0)
                 .center_y()
                 .radius(R_CTRL)
+                .continuous_corners()
                 .hover(p.surface)
                 .press_scale(0.97)
                 .on_press(|s: &mut InboxState| {
@@ -337,31 +365,43 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                 .child(todo_check)
                 .child(text("To-Do").font(font_label()).color(p.text_secondary)),
         )
-        .child(
+        .child(style_primary_btn(
             row()
                 .key("ann-save")
                 .role("button")
                 .h(32.0)
                 .px(14.0)
                 .center()
-                .radius(R_CTRL)
-                .fill(p.accent)
-                .hover(p.accent.alpha(0.90))
                 .press_scale(0.97)
                 .on_press(|s: &mut InboxState, tx: &mut Tx| {
                     crate::ui::save_annotations_and_copy(s, tx);
                 })
-                .child(text("Save & Copy").font(font_label()).color(Color::WHITE)),
-        );
+                .child(text("Save & Copy").font(font_label()).color(p.primary_text)),
+            p,
+        ));
 
-    col()
+    let content = col()
         .key("annotate-root")
         .w_full()
         .h_full()
-        .fill(p.bg)
         .child(toolbar)
-        .child(h_seam(p))
+        .child(
+            el().w_full()
+                .h(1.0)
+                .fill(if s.theme == ThemePreset::MatteClay {
+                    Color::WHITE.alpha(0.18)
+                } else {
+                    p.divider
+                }),
+        )
         .child(stage)
         .child(h_seam(p))
-        .child(footer)
+        .child(footer);
+
+    el().w_full()
+        .h_full()
+        .fill(p.bg_bot)
+        .gradient(p.bg_top, p.bg_bot)
+        .child(grain_overlay(p))
+        .child(content)
 }

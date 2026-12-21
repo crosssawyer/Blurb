@@ -1,11 +1,11 @@
-//! Minimalist floating HUD for Blurb (Bottom-Center by default, optional Top Notch).
+//! Centered, tactile floating HUD for Blurb (Bottom-Center by default, optional Top).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rune::{
-    Color, Cx, El, Key, KeyEvent, Pixels, SurfaceFit, SystemMaterial, TextEdit, Transition, Tx, col,
-    el, row, spacer, text, text_input,
+    Cx, El, Key, KeyEvent, Pixels, SurfaceFit, SystemMaterial, TextEdit, Transition, Tx, col, el,
+    row, spacer, text, text_input,
 };
 
 use crate::store::{HudDensity, HudPosition};
@@ -13,7 +13,8 @@ use crate::ui::SharedHandles;
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, R_FRAME, SPRING_NOTCH, SPRING_SNAPPY, ThemePreset,
     chassis_shadow_ambient, chassis_shadow_contact, font_body, font_body_medium, font_label,
-    font_meta, font_small, h_seam, keycap, v_seam,
+    font_meta, font_small, grain_overlay, h_seam, inset_recess, inset_top_light, keycap,
+    style_primary_btn, style_tactile_btn, v_seam,
 };
 
 pub const NOTCH_CANVAS: (f32, f32) = (560.0, 220.0);
@@ -211,6 +212,7 @@ fn hover_segment(
         .px(12.0)
         .center()
         .radius(R_CTRL)
+        .continuous_corners()
         .hover(p.surface_hover)
         .press_scale(0.97)
         .motion(SPRING_SNAPPY)
@@ -222,8 +224,9 @@ fn thumb_frame(thumb: Option<&Pixels>, w: f32, h: f32, p: Palette) -> El {
     let box_el = el()
         .key("notch-thumb")
         .size(w, h)
-        .radius(R_CTRL)
-        .clip_rounded(R_CTRL)
+        .radius(5.0)
+        .continuous_corners()
+        .clip_rounded(5.0)
         .fill(p.well)
         .border(1.0, p.border);
     if let Some(px) = thumb {
@@ -237,14 +240,14 @@ fn thumb_frame(thumb: Option<&Pixels>, w: f32, h: f32, p: Palette) -> El {
 
 pub fn notch_dimensions(mode: &NotchMode, density: HudDensity) -> (f32, f32) {
     match mode {
-        NotchMode::Idle => (150.0, 32.0),
+        NotchMode::Idle => (150.0, 34.0),
         NotchMode::Hover => (264.0, 38.0),
         NotchMode::Captured => match density {
-            HudDensity::Standard => (468.0, 76.0),
-            HudDensity::Compact => (246.0, 38.0),
+            HudDensity::Standard => (462.0, 76.0),
+            HudDensity::Compact => (234.0, 40.0),
         },
         NotchMode::NoteComposer => (468.0, 128.0),
-        NotchMode::Toast { .. } => (300.0, 38.0),
+        NotchMode::Toast { .. } => (260.0, 38.0),
     }
 }
 
@@ -263,10 +266,9 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .h_full()
             .px(12.0)
             .gap(8.0)
-            .center_y()
+            .center()
             .transition(swap)
             .child(text("Blurb").font(font_body_medium()).color(p.text))
-            .child(spacer())
             .child(keycap("⌥⇧S", p)),
         NotchMode::Hover => row()
             .key("mode-hover")
@@ -274,7 +276,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .h_full()
             .padding(4.0)
             .gap(4.0)
-            .center_y()
+            .center()
             .transition(swap)
             .child(hover_segment("btn-snap", "Snap", p, |s, _| {
                 crate::ui::trigger_screen_capture(&s.handles)
@@ -291,79 +293,76 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .key("mode-captured-compact")
             .w_full()
             .h_full()
-            .px(8.0)
-            .gap(8.0)
-            .center_y()
+            .px(10.0)
+            .gap(10.0)
+            .center()
             .transition(swap)
-            .child(thumb_frame(s.last_thumb.as_ref(), 30.0, 22.0, p))
+            .child(thumb_frame(s.last_thumb.as_ref(), 32.0, 24.0, p))
             .child(text("Copied").font(font_body_medium()).color(p.text))
-            .child(spacer())
+            .child(v_seam(p, 16.0))
             .child(
                 row()
-                    .key("cap-c-note")
-                    .hit()
-                    .role("button")
-                    .label("Add Note")
-                    .size(22.0, 22.0)
-                    .center()
-                    .radius(4.0)
-                    .fill(p.accent)
-                    .hover(p.accent.alpha(0.90))
-                    .press_scale(0.95)
-                    .on_press(|s: &mut NotchState| s.enter_note_composer(true))
-                    .child(text("N").font(font_small()).color(Color::WHITE)),
-            )
-            .child(
-                row()
-                    .key("cap-c-todo")
-                    .hit()
-                    .role("button")
-                    .label("Add to To-Dos")
-                    .size(22.0, 22.0)
-                    .center()
-                    .radius(4.0)
-                    .fill(p.surface)
-                    .hover(p.surface_hover)
-                    .border(1.0, p.border)
-                    .press_scale(0.95)
-                    .on_press(|s: &mut NotchState| {
-                        if let Some(id) = s.last_capture_id {
-                            s.open_todos =
-                                crate::ui::promote_capture_to_todo(&s.handles, id);
-                            s.show_toast("Added to To-Dos", false, 1.8);
-                        }
-                    })
-                    .child(text("T").font(font_small()).color(p.text)),
-            )
-            .child(
-                row()
-                    .key("cap-c-annotate")
-                    .hit()
-                    .role("button")
-                    .label("Annotate")
-                    .size(22.0, 22.0)
-                    .center()
-                    .radius(4.0)
-                    .fill(p.surface)
-                    .hover(p.surface_hover)
-                    .border(1.0, p.border)
-                    .press_scale(0.95)
-                    .on_press(|s: &mut NotchState| {
-                        if let Some(id) = s.last_capture_id {
-                            crate::ui::open_annotate_for_id(&s.handles, id);
-                            s.collapse_to_idle();
-                        }
-                    })
-                    .child(text("A").font(font_small()).color(p.text)),
+                    .gap(5.0)
+                    .center_y()
+                    .child(style_primary_btn(
+                        row()
+                            .key("cap-c-note")
+                            .hit()
+                            .role("button")
+                            .label("Add Note")
+                            .size(24.0, 24.0)
+                            .center()
+                            .press_scale(0.95)
+                            .on_press(|s: &mut NotchState| s.enter_note_composer(true))
+                            .child(text("N").font(font_small()).color(p.primary_text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row()
+                            .key("cap-c-todo")
+                            .hit()
+                            .role("button")
+                            .label("Add to To-Dos")
+                            .size(24.0, 24.0)
+                            .center()
+                            .press_scale(0.95)
+                            .on_press(|s: &mut NotchState| {
+                                if let Some(id) = s.last_capture_id {
+                                    s.open_todos =
+                                        crate::ui::promote_capture_to_todo(&s.handles, id);
+                                    s.show_toast("Added to To-Dos", false, 1.8);
+                                }
+                            })
+                            .child(text("T").font(font_small()).color(p.text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row()
+                            .key("cap-c-annotate")
+                            .hit()
+                            .role("button")
+                            .label("Annotate")
+                            .size(24.0, 24.0)
+                            .center()
+                            .press_scale(0.95)
+                            .on_press(|s: &mut NotchState| {
+                                if let Some(id) = s.last_capture_id {
+                                    crate::ui::open_annotate_for_id(&s.handles, id);
+                                    s.collapse_to_idle();
+                                }
+                            })
+                            .child(text("A").font(font_small()).color(p.text)),
+                        p,
+                    )),
             )
             .child(
                 row()
                     .key("cap-c-dismiss")
                     .hit()
                     .role("button")
-                    .size(20.0, 22.0)
+                    .size(20.0, 24.0)
                     .center()
-                    .radius(4.0)
+                    .radius(4.5)
                     .hover(p.surface_hover)
                     .on_press(|s: &mut NotchState| s.collapse_to_idle())
                     .child(text("×").font(font_label()).color(p.text_muted)),
@@ -408,40 +407,38 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             row()
                                 .gap(6.0)
                                 .center_y()
-                                .child(
+                                .child(style_primary_btn(
                                     row()
                                         .key("cap-add-note")
                                         .hit()
                                         .role("button")
-                                        .h(24.0)
-                                        .px(8.0)
+                                        .h(25.0)
+                                        .px(9.0)
                                         .gap(5.0)
-                                        .center_y()
-                                        .radius(R_CTRL)
-                                        .fill(p.accent)
-                                        .hover(p.accent.alpha(0.90))
+                                        .center()
                                         .press_scale(0.97)
                                         .on_press(|s: &mut NotchState| s.enter_note_composer(true))
-                                        .child(text("Note").font(font_small()).color(Color::WHITE))
+                                        .child(
+                                            text("Note")
+                                                .font(font_small())
+                                                .color(p.primary_text),
+                                        )
                                         .child(
                                             text("N")
                                                 .font(font_small())
-                                                .color(Color::WHITE.alpha(0.75)),
+                                                .color(p.primary_text.alpha(0.72)),
                                         ),
-                                )
-                                .child(
+                                    p,
+                                ))
+                                .child(style_tactile_btn(
                                     row()
                                         .key("cap-todo")
                                         .hit()
                                         .role("button")
-                                        .h(24.0)
-                                        .px(8.0)
+                                        .h(25.0)
+                                        .px(9.0)
                                         .gap(5.0)
-                                        .center_y()
-                                        .radius(R_CTRL)
-                                        .fill(p.surface)
-                                        .hover(p.surface_hover)
-                                        .border(1.0, p.border)
+                                        .center()
                                         .press_scale(0.97)
                                         .on_press(|s: &mut NotchState| {
                                             if let Some(id) = s.last_capture_id {
@@ -453,20 +450,17 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                                         })
                                         .child(text("To-Do").font(font_small()).color(p.text))
                                         .child(text("T").font(font_small()).color(p.text_muted)),
-                                )
-                                .child(
+                                    p,
+                                ))
+                                .child(style_tactile_btn(
                                     row()
                                         .key("cap-annotate")
                                         .hit()
                                         .role("button")
-                                        .h(24.0)
-                                        .px(8.0)
+                                        .h(25.0)
+                                        .px(9.0)
                                         .gap(5.0)
-                                        .center_y()
-                                        .radius(R_CTRL)
-                                        .fill(p.surface)
-                                        .hover(p.surface_hover)
-                                        .border(1.0, p.border)
+                                        .center()
                                         .press_scale(0.97)
                                         .on_press(|s: &mut NotchState| {
                                             if let Some(id) = s.last_capture_id {
@@ -476,7 +470,8 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                                         })
                                         .child(text("Annotate").font(font_small()).color(p.text))
                                         .child(text("A").font(font_small()).color(p.text_muted)),
-                                )
+                                    p,
+                                ))
                                 .child(spacer())
                                 .child(
                                     row()
@@ -531,11 +526,13 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                     .shrink()
                     .min_w(0.0)
                     .h(36.0)
-                    .px(10.0)
+                    .px(11.0)
                     .center_y()
-                    .radius(R_CARD)
+                    .radius(R_CARD - 1.0)
+                    .continuous_corners()
                     .fill(p.well)
                     .border(1.0, p.border_strong)
+                    .box_shadow(inset_recess(p))
                     .child(input_field),
             );
 
@@ -555,25 +552,24 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                         .px(10.0)
                         .center()
                         .radius(R_CTRL)
+                        .continuous_corners()
                         .hover(p.surface_hover)
                         .on_press(|s: &mut NotchState| s.collapse_to_idle())
                         .child(text("Cancel").font(font_label()).color(p.text_secondary)),
                 )
-                .child(
+                .child(style_primary_btn(
                     row()
                         .key("note-save")
                         .hit()
                         .role("button")
                         .h(26.0)
-                        .px(12.0)
+                        .px(13.0)
                         .center()
-                        .radius(R_CTRL)
-                        .fill(p.accent)
-                        .hover(p.accent.alpha(0.90))
                         .press_scale(0.97)
                         .on_press(submit_notch_note)
-                        .child(text("Save").font(font_label()).color(Color::WHITE)),
-                );
+                        .child(text("Save").font(font_label()).color(p.primary_text)),
+                    p,
+                ));
 
             col()
                 .key("mode-note")
@@ -589,14 +585,13 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .w_full()
             .h_full()
             .px(14.0)
-            .center_y()
+            .center()
             .transition(swap)
             .child(
                 text(message.clone())
                     .font(font_body_medium())
                     .color(p.text)
-                    .truncate()
-                    .grow(1.0),
+                    .truncate(),
             ),
     };
 
@@ -605,9 +600,12 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         .w_full()
         .h_full()
         .radius(R_FRAME)
+        .continuous_corners()
         .clip_rounded(R_FRAME)
         .fill(p.panel_translucent)
-        .border(1.0, p.border_strong)
+        .gradient(p.panel_top.alpha(0.96), p.panel_bot.alpha(0.96))
+        .border_gradient(1.0, p.border_top, p.border_bot)
+        .box_shadow(inset_top_light(p))
         .motion(SPRING_NOTCH)
         .child(inner);
 
@@ -616,6 +614,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
         .hit()
         .size(w, h)
         .radius(R_FRAME)
+        .continuous_corners()
         .motion(SPRING_NOTCH)
         .box_shadow(chassis_shadow_contact(p))
         .box_shadow(chassis_shadow_ambient(p))
@@ -642,11 +641,13 @@ pub fn notch_scene_backdrop(
     notch: El,
     _label: &str,
     theme: ThemePreset,
-    position: HudPosition,
+    _position: HudPosition,
 ) -> El {
     let p = theme.palette();
-    match position {
-        HudPosition::Bottom => col().w_full().h_full().fill(p.bg).child(notch),
-        HudPosition::TopNotch => col().w_full().h_full().fill(p.bg).child(notch),
-    }
+    el().w_full()
+        .h_full()
+        .fill(p.bg_bot)
+        .gradient(p.bg_top, p.bg_bot)
+        .child(grain_overlay(p))
+        .child(col().w_full().h_full().child(notch))
 }

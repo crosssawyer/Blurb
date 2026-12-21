@@ -59,7 +59,7 @@ pub fn capture_on_key(s: &mut CaptureOverlayState, ev: &KeyEvent, _tx: &mut Tx) 
 }
 
 pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlayState>) -> El {
-    let p = ThemePreset::Raptor.palette();
+    let p = ThemePreset::Charcoal.palette();
     let (dw, dh) = s.display_logical_size;
     let scrim = Color::BLACK.alpha(0.32);
 

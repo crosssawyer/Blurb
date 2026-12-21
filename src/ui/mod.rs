@@ -77,11 +77,7 @@ pub struct InboxState {
 impl InboxState {
     pub fn new(handles: Arc<OnceLock<SharedHandles>>) -> Self {
         let store = load_store();
-        let theme = if store.theme == "stainless" {
-            ThemePreset::Stainless
-        } else {
-            ThemePreset::Raptor
-        };
+        let theme = ThemePreset::from_str(&store.theme);
         let hud_position = store.hud_position;
         let mut s = Self {
             theme,
@@ -105,11 +101,7 @@ impl InboxState {
     pub fn reload_from_disk(&mut self) {
         self.store = load_store();
         self.hud_position = self.store.hud_position;
-        self.theme = if self.store.theme == "stainless" {
-            ThemePreset::Stainless
-        } else {
-            ThemePreset::Raptor
-        };
+        self.theme = ThemePreset::from_str(&self.store.theme);
         self.refresh_thumbnails();
         sync_notch_open_count(&self.handles, self.store.open_count());
     }
@@ -148,10 +140,7 @@ fn hud_placement(pos: HudPosition) -> OverlayPlacement {
 
 pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
     s.theme = next;
-    s.store.theme = match next {
-        ThemePreset::Raptor => "raptor".into(),
-        ThemePreset::Stainless => "stainless".into(),
-    };
+    s.store.theme = next.as_str().to_owned();
     let _ = save_store(&s.store);
     s.banner = Some(format!("Theme changed to {}", next.label()));
     if let Some(h) = s.handles.get() {
@@ -160,7 +149,7 @@ pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
 }
 
 pub fn toggle_theme(s: &mut InboxState) {
-    set_theme(s, s.theme.toggle());
+    set_theme(s, s.theme.next());
 }
 
 pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
@@ -650,7 +639,7 @@ fn inbox_view(s: &InboxState, cx: &mut Cx<InboxState>) -> El {
 }
 
 fn render_notch_preview(ns: &NotchState) -> El {
-    use rune::{Color, SurfaceFit, SystemMaterial, col, el, row, spacer, text};
+    use rune::{SurfaceFit, SystemMaterial, col, el, row, spacer, text};
     use crate::ui::theme::*;
 
     let p = ns.theme.palette();
@@ -659,8 +648,9 @@ fn render_notch_preview(ns: &NotchState) -> El {
     let thumb = |tw: f32, th: f32| {
         let base = el()
             .size(tw, th)
-            .radius(R_CTRL)
-            .clip_rounded(R_CTRL)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
             .fill(p.well)
             .border(1.0, p.border);
         if let Some(px) = &ns.last_thumb {
@@ -676,16 +666,15 @@ fn render_notch_preview(ns: &NotchState) -> El {
             .h_full()
             .px(12.0)
             .gap(8.0)
-            .center_y()
+            .center()
             .child(text("Blurb").font(font_body_medium()).color(p.text))
-            .child(spacer())
             .child(keycap("⌥⇧S", p)),
         NotchMode::Hover => row()
             .w_full()
             .h_full()
             .padding(4.0)
             .gap(4.0)
-            .center_y()
+            .center()
             .child(
                 row().grow(1.0).h_full().px(12.0).center().radius(R_CTRL).fill(p.surface)
                     .child(text("Snap").font(font_label()).color(p.text)),
@@ -703,23 +692,31 @@ fn render_notch_preview(ns: &NotchState) -> El {
         NotchMode::Captured if ns.density == HudDensity::Compact => row()
             .w_full()
             .h_full()
-            .px(8.0)
-            .gap(8.0)
-            .center_y()
-            .child(thumb(30.0, 22.0))
+            .px(10.0)
+            .gap(10.0)
+            .center()
+            .child(thumb(32.0, 24.0))
             .child(text("Copied").font(font_body_medium()).color(p.text))
-            .child(spacer())
+            .child(v_seam(p, 16.0))
             .child(
-                row().size(22.0, 22.0).center().radius(4.0).fill(p.accent)
-                    .child(text("N").font(font_small()).color(Color::WHITE)),
-            )
-            .child(
-                row().size(22.0, 22.0).center().radius(4.0).fill(p.surface).border(1.0, p.border)
-                    .child(text("T").font(font_small()).color(p.text)),
-            )
-            .child(
-                row().size(22.0, 22.0).center().radius(4.0).fill(p.surface).border(1.0, p.border)
-                    .child(text("A").font(font_small()).color(p.text)),
+                row()
+                    .gap(5.0)
+                    .center_y()
+                    .child(style_primary_btn(
+                        row().size(24.0, 24.0).center()
+                            .child(text("N").font(font_small()).color(p.primary_text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row().size(24.0, 24.0).center()
+                            .child(text("T").font(font_small()).color(p.text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row().size(24.0, 24.0).center()
+                            .child(text("A").font(font_small()).color(p.text)),
+                        p,
+                    )),
             )
             .child(text("×").font(font_label()).color(p.text_muted)),
         NotchMode::Captured => row()
@@ -738,24 +735,24 @@ fn render_notch_preview(ns: &NotchState) -> El {
                     )
                     .child(
                         row().gap(6.0).center_y()
-                            .child(
-                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
-                                    .fill(p.accent)
-                                    .child(text("Note").font(font_small()).color(Color::WHITE))
-                                    .child(text("N").font(font_small()).color(Color::WHITE.alpha(0.75))),
-                            )
-                            .child(
-                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
-                                    .fill(p.surface).border(1.0, p.border)
+                            .child(style_primary_btn(
+                                row().h(25.0).px(9.0).gap(5.0).center()
+                                    .child(text("Note").font(font_small()).color(p.primary_text))
+                                    .child(text("N").font(font_small()).color(p.primary_text.alpha(0.72))),
+                                p,
+                            ))
+                            .child(style_tactile_btn(
+                                row().h(25.0).px(9.0).gap(5.0).center()
                                     .child(text("To-Do").font(font_small()).color(p.text))
                                     .child(text("T").font(font_small()).color(p.text_muted)),
-                            )
-                            .child(
-                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
-                                    .fill(p.surface).border(1.0, p.border)
+                                p,
+                            ))
+                            .child(style_tactile_btn(
+                                row().h(25.0).px(9.0).gap(5.0).center()
                                     .child(text("Annotate").font(font_small()).color(p.text))
                                     .child(text("A").font(font_small()).color(p.text_muted)),
-                            )
+                                p,
+                            ))
                             .child(spacer())
                             .child(text("×").font(font_label()).color(p.text_muted)),
                     ),
@@ -768,8 +765,9 @@ fn render_notch_preview(ns: &NotchState) -> El {
                 row().w_full().px(14.0).pt(14.0).gap(12.0).center_y()
                     .child(thumb(64.0, 46.0))
                     .child(
-                        row().grow(1.0).shrink().min_w(0.0).h(36.0).px(10.0).center_y().radius(R_CARD)
-                            .fill(p.well).border(1.0, p.border_strong)
+                        row().grow(1.0).shrink().min_w(0.0).h(36.0).px(11.0).center_y()
+                            .radius(R_CARD - 1.0).continuous_corners()
+                            .fill(p.well).border(1.0, p.border_strong).box_shadow(inset_recess(p))
                             .child(text(&ns.note_input.text).font(font_body()).color(p.text).truncate()),
                     ),
             )
@@ -781,24 +779,26 @@ fn render_notch_preview(ns: &NotchState) -> El {
                             row().h(26.0).px(10.0).center().radius(R_CTRL)
                                 .child(text("Cancel").font(font_label()).color(p.text_secondary)),
                         )
-                        .child(
-                            row().h(26.0).px(12.0).center().radius(R_CTRL).fill(p.accent)
-                                .child(text("Save").font(font_label()).color(Color::WHITE)),
-                        ),
+                        .child(style_primary_btn(
+                            row().h(26.0).px(13.0).center()
+                                .child(text("Save").font(font_label()).color(p.primary_text)),
+                            p,
+                        )),
                 ),
             ),
         NotchMode::Toast { message, .. } => row()
             .w_full()
             .h_full()
             .px(14.0)
-            .center_y()
-            .child(text(message.clone()).font(font_body_medium()).color(p.text).truncate().grow(1.0)),
+            .center()
+            .child(text(message.clone()).font(font_body_medium()).color(p.text).truncate()),
     };
 
     let outer = col().w_full().grow(1.0).items_center();
     let card = el()
         .size(w, h)
         .radius(R_FRAME)
+        .continuous_corners()
         .box_shadow(chassis_shadow_contact(p))
         .box_shadow(chassis_shadow_ambient(p))
         .system_material(SystemMaterial::Popover)
@@ -806,9 +806,12 @@ fn render_notch_preview(ns: &NotchState) -> El {
             el().w_full()
                 .h_full()
                 .radius(R_FRAME)
+                .continuous_corners()
                 .clip_rounded(R_FRAME)
                 .fill(p.panel_translucent)
-                .border(1.0, p.border_strong)
+                .gradient(p.panel_top.alpha(0.96), p.panel_bot.alpha(0.96))
+                .border_gradient(1.0, p.border_top, p.border_bot)
+                .box_shadow(inset_top_light(p))
                 .child(inner),
         );
     match ns.position {
@@ -821,7 +824,7 @@ fn render_capture_preview(cs: &CaptureOverlayState) -> El {
     use rune::{Color, SurfaceFit, col, el, row, text};
     use crate::ui::theme::*;
 
-    let p = ThemePreset::Raptor.palette();
+    let p = ThemePreset::Charcoal.palette();
     let [sx, sy, sw, sh] = cs.selection.unwrap_or([120.0, 96.0, 440.0, 270.0]);
     let scrim = Color::BLACK.alpha(0.38);
     let mut root = el().w_full().h_full();
@@ -922,10 +925,7 @@ fn populate_demo_data(s: &mut InboxState) {
         next_id: 5,
         hud_position: HudPosition::Bottom,
         hud_density: HudDensity::Standard,
-        theme: match s.theme {
-            ThemePreset::Raptor => "raptor".into(),
-            ThemePreset::Stainless => "stainless".into(),
-        },
+        theme: s.theme.as_str().to_owned(),
         auto_hide_secs: 8,
         auto_copy: true,
         items: vec![
@@ -1047,7 +1047,7 @@ fn tray_menu() -> Vec<TrayItem> {
         TrayItem::action("settings", "Settings (⌘,)"),
         TrayItem::Separator,
         TrayItem::action("hud-pos", "Toggle HUD Position (Bottom / Top)"),
-        TrayItem::action("theme", "Switch Theme (Dark / Light)"),
+        TrayItem::action("theme", "Cycle Theme (Charcoal / Stone / Matte Clay)"),
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Blurb"),
     ]
@@ -1093,29 +1093,33 @@ pub fn run_gui() {
             families: FAMILIES,
             scenes: &[
                 ("inbox", |s| {
-                    s.theme = ThemePreset::Raptor;
+                    s.theme = ThemePreset::Charcoal;
                     populate_demo_data(s);
                 }),
-                ("inbox-stainless", |s| {
-                    s.theme = ThemePreset::Stainless;
+                ("inbox-stone", |s| {
+                    s.theme = ThemePreset::Stone;
+                    populate_demo_data(s);
+                }),
+                ("inbox-clay", |s| {
+                    s.theme = ThemePreset::MatteClay;
                     populate_demo_data(s);
                 }),
                 ("settings", |s| {
-                    s.theme = ThemePreset::Raptor;
+                    s.theme = ThemePreset::Charcoal;
                     populate_demo_data(s);
                     s.show_settings = true;
                 }),
-                ("settings-stainless", |s| {
-                    s.theme = ThemePreset::Stainless;
+                ("settings-clay", |s| {
+                    s.theme = ThemePreset::MatteClay;
                     populate_demo_data(s);
                     s.show_settings = true;
                 }),
-                ("notch-idle", |s| setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Raptor, HudDensity::Standard)),
-                ("notch-hover", |s| setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Raptor, HudDensity::Standard)),
-                ("notch-captured", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Raptor, HudDensity::Standard)),
-                ("notch-captured-compact", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Raptor, HudDensity::Compact)),
-                ("notch-captured-stainless", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Stainless, HudDensity::Standard)),
-                ("notch-note", |s| setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Raptor, HudDensity::Standard)),
+                ("notch-idle", |s| setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Charcoal, HudDensity::Standard)),
+                ("notch-hover", |s| setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Charcoal, HudDensity::Standard)),
+                ("notch-captured", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudDensity::Standard)),
+                ("notch-captured-compact", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudDensity::Compact)),
+                ("notch-captured-clay", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::MatteClay, HudDensity::Compact)),
+                ("notch-note", |s| setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudDensity::Standard)),
                 ("notch-agent", |s| {
                     setup_notch_scene(
                         s,
@@ -1124,7 +1128,7 @@ pub fn run_gui() {
                             message: "Triaged 3 captures".into(),
                             is_agent: true,
                         },
-                        ThemePreset::Raptor,
+                        ThemePreset::Charcoal,
                         HudDensity::Standard,
                     )
                 }),
@@ -1139,6 +1143,7 @@ pub fn run_gui() {
                     s.preview_capture = Some(cs);
                 }),
                 ("annotate", |s| {
+                    s.theme = ThemePreset::Charcoal;
                     populate_demo_data(s);
                     begin_annotate_in_inbox(s, 4);
                     if let Some(ann) = &mut s.annotating {
@@ -1196,11 +1201,7 @@ pub fn run_gui() {
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
         let initial_density = initial_store.hud_density;
-        let initial_theme = if initial_store.theme == "stainless" {
-            ThemePreset::Stainless
-        } else {
-            ThemePreset::Raptor
-        };
+        let initial_theme = ThemePreset::from_str(&initial_store.theme);
 
         let notch_handle = app.overlay(
             OverlaySpec::new("SnapNote HUD", NOTCH_CANVAS, notch_view)

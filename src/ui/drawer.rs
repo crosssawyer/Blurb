@@ -1,15 +1,15 @@
-//! Clean, minimalist To-Do & Captures Inbox for Blurb.
+//! Centered, tactile minimalist To-Do & Captures Inbox for Blurb.
 
 use rune::{
-    Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, row, spacer, text,
-    text_input,
+    Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, row, text, text_input,
 };
 
 use crate::store::CaptureItem;
 use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, font_body, font_body_medium, font_label, font_meta,
-    font_small, font_title, h_seam,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, button_contact_shadow, font_body,
+    font_body_medium, font_label, font_meta, font_small, font_title, grain_overlay, h_seam,
+    inset_recess, inset_top_light, style_card, style_primary_btn, style_tactile_btn,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl FilterTab {
 
 fn filter_bar(active: FilterTab, p: Palette) -> El {
     let active_idx = active.index();
-    let mut bg_row = row().key("filter-bg").absolute(2.0, 2.0).size(228.0, 24.0);
+    let mut bg_row = row().key("filter-bg").absolute(3.0, 3.0).size(234.0, 25.0);
     for (idx, _) in FilterTab::ALL.iter().enumerate() {
         let mut slot = el().key(format!("filter-slot-{idx}")).grow(1.0).h_full();
         if idx == active_idx {
@@ -60,15 +60,19 @@ fn filter_bar(active: FilterTab, p: Palette) -> El {
                     .matched_in_place()
                     .w_full()
                     .h_full()
-                    .radius(R_CTRL - 1.0)
-                    .fill(p.panel)
-                    .border(1.0, p.border_strong),
+                    .radius(5.5)
+                    .continuous_corners()
+                    .fill(p.panel_bot)
+                    .gradient(p.panel_top, p.panel_bot)
+                    .border_gradient(1.0, p.border_top, p.border_bot)
+                    .box_shadow(inset_top_light(p))
+                    .box_shadow(button_contact_shadow(p)),
             );
         }
         bg_row = bg_row.child(slot);
     }
 
-    let mut label_row = row().key("filter-labels").absolute(2.0, 2.0).size(228.0, 24.0);
+    let mut label_row = row().key("filter-labels").absolute(3.0, 3.0).size(234.0, 25.0);
     for (idx, tab) in FilterTab::ALL.iter().enumerate() {
         let is_on = idx == active_idx;
         let tab_val = *tab;
@@ -90,11 +94,12 @@ fn filter_bar(active: FilterTab, p: Palette) -> El {
     }
 
     el().key("filter-track")
-        .size(232.0, 28.0)
-        .radius(R_CTRL)
-        .clip_rounded(R_CTRL)
+        .size(240.0, 31.0)
+        .radius(7.5)
+        .continuous_corners()
+        .clip_rounded(7.5)
         .fill(p.well)
-        .border(1.0, p.border)
+        .box_shadow(inset_recess(p))
         .child(bg_row)
         .child(label_row)
 }
@@ -104,8 +109,10 @@ fn tag_chip(tag: &str, p: Palette) -> El {
         .h(18.0)
         .px(6.0)
         .center()
-        .radius(4.0)
+        .radius(4.5)
+        .continuous_corners()
         .fill(p.surface)
+        .border(1.0, p.border)
         .child(
             text(format!("#{tag}"))
                 .font(font_small())
@@ -124,10 +131,11 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
             .role("checkbox")
             .checked(done)
             .size(16.0, 16.0)
-            .radius(4.0)
+            .radius(4.5)
+            .continuous_corners()
             .center()
-            .fill(if done { p.accent } else { Color::TRANSPARENT })
-            .border(1.25, if done { p.accent } else { p.border_strong })
+            .fill(if done { p.check_fill } else { Color::TRANSPARENT })
+            .border(1.25, if done { p.check_fill } else { p.border_strong })
             .press_scale(0.90)
             .motion(SPRING_SNAPPY)
             .on_press(move |s: &mut InboxState, _tx: &mut Tx| {
@@ -135,8 +143,8 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
             })
             .children(done.then(|| {
                 text("✓")
-                    .font(TextStyle::new(10.5, 750.0))
-                    .color(Color::WHITE)
+                    .font(TextStyle::new(10.0, 720.0))
+                    .color(p.check_ink)
             }))
     } else {
         el().key("snap-mark")
@@ -203,9 +211,10 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
     if has_img {
         let thumb_box = el()
             .key(format!("thumb-{id}"))
-            .size(66.0, 44.0)
-            .radius(4.0)
-            .clip_rounded(4.0)
+            .size(64.0, 42.0)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
             .fill(p.well)
             .border(1.0, p.border)
             .press_scale(0.97)
@@ -227,21 +236,20 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
     let mut actions = row().gap(4.0).center_y();
     if !is_todo {
         actions = actions.child(
-            row()
-                .key(format!("promote-{id}"))
-                .role("button")
-                .h(25.0)
-                .px(8.0)
-                .center()
-                .radius(R_CTRL)
-                .fill(p.surface)
-                .hover(p.surface_hover)
-                .border(1.0, p.border)
-                .press_scale(0.96)
-                .on_press(move |s: &mut InboxState| {
-                    crate::ui::promote_item_in_inbox(s, id);
-                })
-                .child(text("+ To-Do").font(font_small()).color(p.text)),
+            style_tactile_btn(
+                row()
+                    .key(format!("promote-{id}"))
+                    .role("button")
+                    .h(25.0)
+                    .px(9.0)
+                    .center()
+                    .press_scale(0.96)
+                    .on_press(move |s: &mut InboxState| {
+                        crate::ui::promote_item_in_inbox(s, id);
+                    })
+                    .child(text("+ To-Do").font(font_small()).color(p.text)),
+                p,
+            ),
         );
     }
     if has_img {
@@ -299,64 +307,74 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
     let open = s.store.open_count();
 
-    let left_pad = if leading_inset > 0.0 {
-        leading_inset + 14.0
-    } else {
-        18.0
-    };
+    // True symmetric 3-column header so "Blurb" is optically dead-center in the window.
+    let side_w = (leading_inset + 62.0).max(132.0);
 
-    let mut header = row()
-        .key("inbox-header")
-        .w_full()
-        .h(46.0)
-        .pl(left_pad)
-        .pr(16.0)
-        .center_y()
-        .gap(8.0)
-        .fill(p.panel)
-        .window_drag()
-        .child(text("Blurb").font(font_title()).color(p.text));
-
+    let mut title_center = row()
+        .grow(1.0)
+        .center()
+        .gap(6.0)
+        .child(text("Blurb").font(font_title()).color(p.header_text));
     if open > 0 {
-        header = header.child(
-            text(format!("{open} open"))
+        title_center = title_center.child(
+            text(format!("· {open} open"))
                 .font(font_meta())
-                .color(p.text_muted),
+                .color(p.header_muted),
         );
     }
 
-    header = header
-        .child(spacer())
+    let settings_btn = row()
+        .key("open-settings")
+        .role("button")
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(R_CTRL)
+        .continuous_corners()
+        .hover(if s.theme == ThemePreset::MatteClay {
+            Color::WHITE.alpha(0.14)
+        } else {
+            p.surface
+        })
+        .press_scale(0.97)
+        .on_press(|s: &mut InboxState| {
+            s.show_settings = true;
+        })
+        .child(text("Settings").font(font_label()).color(p.header_muted));
+
+    let snap_btn = style_primary_btn(
+        row()
+            .key("inbox-snap-btn")
+            .role("button")
+            .h(28.0)
+            .px(13.0)
+            .center()
+            .press_scale(0.97)
+            .on_press(|s: &mut InboxState| {
+                crate::ui::trigger_screen_capture(&s.handles);
+            })
+            .child(text("Snap").font(font_label()).color(p.primary_text)),
+        p,
+    );
+
+    let header = row()
+        .key("inbox-header")
+        .w_full()
+        .h(46.0)
+        .px(16.0)
+        .center_y()
+        .fill(p.header_bg)
+        .window_drag()
+        .child(el().w(side_w).h(1.0))
+        .child(title_center)
         .child(
             row()
-                .key("open-settings")
-                .role("button")
-                .h(27.0)
-                .px(10.0)
-                .center()
-                .radius(R_CTRL)
-                .hover(p.surface)
-                .press_scale(0.97)
-                .on_press(|s: &mut InboxState| {
-                    s.show_settings = true;
-                })
-                .child(text("Settings").font(font_label()).color(p.text_secondary)),
-        )
-        .child(
-            row()
-                .key("inbox-snap-btn")
-                .role("button")
-                .h(27.0)
-                .px(12.0)
-                .center()
-                .radius(R_CTRL)
-                .fill(p.accent)
-                .hover(p.accent.alpha(0.90))
-                .press_scale(0.97)
-                .on_press(|s: &mut InboxState| {
-                    crate::ui::trigger_screen_capture(&s.handles);
-                })
-                .child(text("Snap").font(font_label()).color(Color::WHITE)),
+                .w(side_w)
+                .justify_end()
+                .center_y()
+                .gap(6.0)
+                .child(settings_btn)
+                .child(snap_btn),
         );
 
     let quick_input = text_input(&s.quick_add, font_body())
@@ -384,11 +402,14 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .key("inbox-add-bar")
         .w_full()
         .h(36.0)
-        .px(12.0)
+        .px(13.0)
         .center_y()
-        .radius(R_CARD)
-        .fill(p.panel)
-        .border(1.0, p.border_strong)
+        .radius(R_CARD - 1.0)
+        .continuous_corners()
+        .fill(p.panel_bot)
+        .gradient(p.panel_top, p.panel_bot)
+        .border_gradient(1.0, p.border_top, p.border_bot)
+        .box_shadow(inset_recess(p))
         .child(quick_input);
 
     let filtered: Vec<&CaptureItem> = s
@@ -397,6 +418,17 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .iter()
         .filter(|it| s.filter.matches(it))
         .collect();
+
+    let empty_fg = if s.theme == ThemePreset::MatteClay {
+        p.header_text
+    } else {
+        p.text_secondary
+    };
+    let empty_muted = if s.theme == ThemePreset::MatteClay {
+        p.header_muted
+    } else {
+        p.text_muted
+    };
 
     let list_el = if filtered.is_empty() {
         let (title, sub) = match s.filter {
@@ -410,16 +442,10 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .py(56.0)
             .center()
             .gap(4.0)
-            .child(text(title).font(font_body_medium()).color(p.text_secondary))
-            .child(text(sub).font(font_meta()).color(p.text_muted))
+            .child(text(title).font(font_body_medium()).color(empty_fg))
+            .child(text(sub).font(font_meta()).color(empty_muted))
     } else {
-        let mut group = col()
-            .key("inbox-list")
-            .w_full()
-            .radius(R_CARD)
-            .clip_rounded(R_CARD)
-            .fill(p.panel)
-            .border(1.0, p.border);
+        let mut group = style_card(col().key("inbox-list").w_full(), p);
         for (idx, item) in filtered.iter().enumerate() {
             if idx > 0 {
                 group = group.child(h_seam(p));
@@ -429,22 +455,31 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         group
     };
 
-    let mut root = col()
+    let mut content = col()
         .key("inbox-root")
         .w_full()
         .h_full()
-        .fill(p.bg)
         .child(header)
-        .child(h_seam(p))
+        .child(
+            el().w_full()
+                .h(1.0)
+                .fill(if s.theme == ThemePreset::MatteClay {
+                    Color::WHITE.alpha(0.18)
+                } else {
+                    p.divider
+                }),
+        )
         .child(
             col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .padding(16.0)
-                .gap(12.0)
+                .px(22.0)
+                .py(16.0)
+                .gap(13.0)
+                .items_center()
                 .child(add_bar)
-                .child(row().w_full().center_y().child(filter_bar(s.filter, p)))
+                .child(filter_bar(s.filter, p))
                 .child(
                     col()
                         .w_full()
@@ -457,14 +492,14 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         );
 
     if let Some(msg) = &s.banner {
-        root = root.child(h_seam(p)).child(
+        content = content.child(h_seam(p)).child(
             row()
                 .w_full()
                 .px(16.0)
                 .py(8.0)
                 .center_y()
                 .justify_between()
-                .fill(p.panel)
+                .fill(p.panel_top)
                 .child(text(msg.clone()).font(font_small()).color(p.text_secondary).truncate())
                 .child(
                     row()
@@ -480,5 +515,10 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         );
     }
 
-    root
+    el().w_full()
+        .h_full()
+        .fill(p.bg_bot)
+        .gradient(p.bg_top, p.bg_bot)
+        .child(grain_overlay(p))
+        .child(content)
 }
