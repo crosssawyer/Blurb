@@ -16,10 +16,11 @@ use crate::ui::actions::{InboxState, PreviewScene, begin_annotate_in_inbox};
 use crate::ui::capture_overlay::CaptureOverlayState;
 use crate::ui::icons::icon_close;
 use crate::ui::notch::{
-    NotchMode, NotchState, notch_dimensions, notch_ear, notch_popout_dimensions,
+    NotchMode, NotchState, bubble_pop_layer, notch_dimensions, notch_ear, notch_popout_dimensions,
     notch_scene_backdrop,
 };
 use crate::ui::settings::SettingsTab;
+use crate::updates::ReleaseUpdate;
 use crate::ui::theme::{
     R_CARD, R_CTRL, R_FRAME, ThemePreset, TypeScale, chassis_shadow_ambient,
     chassis_shadow_contact, font_label_default, font_mono_default, h_seam, inset_recess,
@@ -32,6 +33,15 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
     ("inbox", |s| {
         s.theme = ThemePreset::Charcoal;
         populate_demo_data(s);
+    }),
+    ("inbox-update", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.available_update = Some(ReleaseUpdate {
+            version: "0.3.0".into(),
+            tag: "v0.3.0".into(),
+            url: "https://github.com/crosssawyer/Blurb/releases/tag/v0.3.0".into(),
+        });
     }),
     ("inbox-geist", |s| {
         s.theme = ThemePreset::Charcoal;
@@ -97,6 +107,13 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
     }),
     ("notch-popout", |s| {
         setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard)
+    }),
+    ("notch-pop", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard);
+        if let Some(ns) = &mut s.preview_notch {
+            ns.dragging_thumb = true;
+            ns.pop_progress = Some(0.32);
+        }
     }),
     ("notch-popout-compact", |s| {
         setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Compact)
@@ -190,7 +207,7 @@ fn populate_demo_data(s: &mut InboxState) {
                 done: false,
                 tags: vec!["rail".into(), "exec".into()],
                 created_unix: now.saturating_sub(180),
-                source_app: Some("Herzog Rail Monitor".into()),
+                source_app: Some("Signal Monitor".into()),
                 image_path: Some("/tmp/demo-snap.png".into()),
                 raw_image_path: Some("/tmp/demo-snap.png".into()),
                 image_width: 960,
@@ -230,7 +247,7 @@ fn populate_demo_data(s: &mut InboxState) {
             },
             CaptureItem {
                 id: 1,
-                blurb: "Send SpeedTrax demo clip to exec team #exec #rail".into(),
+                blurb: "Send telemetry demo clip to leadership sync #exec #rail".into(),
                 is_todo: true,
                 done: true,
                 tags: vec!["exec".into(), "rail".into()],
@@ -304,7 +321,9 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
             .continuous_corners()
             .clip_rounded(5.0)
             .fill(p.well)
-            .border(1.0, p.border);
+            .border(1.0, if ns.dragging_thumb { p.primary_top } else { p.border })
+            .scale(if ns.dragging_thumb { 0.84 } else { 1.0 })
+            .opacity(if ns.dragging_thumb { 0.34 } else { 1.0 });
         if let Some(px) = &ns.last_thumb {
             base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {
@@ -374,7 +393,20 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                     .h(nh)
                     .px(16.0)
                     .center_y()
-                    .child(row().grow(1.0).center_y().child(text("Copied").font(ty.label).color(p.text)))
+                    .child(
+                        row()
+                            .grow(1.0)
+                            .center_y()
+                            .child(
+                                text(if ns.dragging_thumb {
+                                    "Drop anywhere"
+                                } else {
+                                    "Copied"
+                                })
+                                .font(ty.label)
+                                .color(if ns.dragging_thumb { p.primary_top } else { p.text }),
+                            ),
+                    )
                     .child(camera_gap)
                     .child(
                         row()
@@ -511,17 +543,23 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
         .box_shadow(Shadow::core_animation(0.0, 10.0, 24.0, Color::BLACK.alpha(0.45)))
         .child(inner);
 
-    col()
-        .w_full()
-        .grow(1.0)
-        .items_center()
-        .child(
-            row()
-                .items_start()
-                .child(notch_ear(true))
-                .child(body)
-                .child(notch_ear(false)),
-        )
+    let mut root = el().w_full().h_full().child(
+        col()
+            .w_full()
+            .grow(1.0)
+            .items_center()
+            .child(
+                row()
+                    .items_start()
+                    .child(notch_ear(true))
+                    .child(body)
+                    .child(notch_ear(false)),
+            ),
+    );
+    if let Some(pop) = bubble_pop_layer(ns, p) {
+        root = root.child(pop);
+    }
+    root
 }
 
 fn render_floating_preview(ns: &NotchState) -> El {
@@ -536,7 +574,9 @@ fn render_floating_preview(ns: &NotchState) -> El {
             .continuous_corners()
             .clip_rounded(5.0)
             .fill(p.well)
-            .border(1.0, p.border);
+            .border(1.0, if ns.dragging_thumb { p.primary_top } else { p.border })
+            .scale(if ns.dragging_thumb { 0.84 } else { 1.0 })
+            .opacity(if ns.dragging_thumb { 0.34 } else { 1.0 });
         if let Some(px) = &ns.last_thumb {
             base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {

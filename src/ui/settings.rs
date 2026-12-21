@@ -518,6 +518,46 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         style_tactile_btn(copy_toggle_base, p)
     };
 
+    let update_control = if let Some(upd) = &s.available_update {
+        let url = upd.url.clone();
+        style_primary_btn(
+            row()
+                .key("set-open-update")
+                .role("button")
+                .h(28.0)
+                .px(11.0)
+                .center()
+                .press_scale(0.97)
+                .on_press(move |_: &mut InboxState, tx: &mut Tx| {
+                    let _ = tx.open_url(&url);
+                })
+                .child(
+                    text(format!("Get v{} ↗", upd.version))
+                        .font(ty.small)
+                        .color(p.primary_text),
+                ),
+            p,
+        )
+    } else {
+        let label = if s.checking_update {
+            "Checking…"
+        } else {
+            "Check"
+        };
+        style_tactile_btn(
+            row()
+                .key("set-check-update")
+                .role("button")
+                .h(28.0)
+                .px(11.0)
+                .center()
+                .press_scale(0.97)
+                .on_press(|s: &mut InboxState| s.check_updates_async(true))
+                .child(text(label).font(ty.small).color(p.text)),
+            p,
+        )
+    };
+
     let options_card = style_card(
         col()
             .w_full()
@@ -541,6 +581,18 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 "Copy automatically",
                 "Place captured regions straight onto clipboard",
                 copy_toggle,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Updates",
+                if s.available_update.is_some() {
+                    "New GitHub release ready to install"
+                } else {
+                    "Checks GitHub Releases quietly in the background"
+                },
+                update_control,
                 p,
                 ty,
             )),
@@ -1117,12 +1169,13 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 .pb(10.0)
                 .gap(4.0)
                 .child(back_btn)
-                .child(
-                    row()
+                .child({
+                    let mut ver_col = col()
                         .key("settings-version")
                         .w_full()
                         .px(10.0)
                         .pt(2.0)
+                        .gap(5.0)
                         .child(
                             text(format!("Blurb {APP_VERSION}"))
                                 .font(ty.meta)
@@ -1131,8 +1184,48 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                                 } else {
                                     p.text_muted.alpha(0.75)
                                 }),
-                        ),
-                ),
+                        );
+                    if let Some(upd) = &s.available_update {
+                        let url = upd.url.clone();
+                        let badge_bg = if is_clay {
+                            Color::WHITE.alpha(0.18)
+                        } else {
+                            p.primary_top.alpha(0.16)
+                        };
+                        let badge_border = if is_clay {
+                            Color::WHITE.alpha(0.30)
+                        } else {
+                            p.primary_top.alpha(0.40)
+                        };
+                        let badge_fg = if is_clay { p.header_text } else { p.primary_top };
+                        ver_col = ver_col.child(
+                            row()
+                                .key("settings-update-pill")
+                                .role("button")
+                                .h(20.0)
+                                .px(7.0)
+                                .gap(5.0)
+                                .center()
+                                .radius(10.0)
+                                .continuous_corners()
+                                .fill(badge_bg)
+                                .border(1.0, badge_border)
+                                .hover(badge_border.alpha(0.28))
+                                .press_scale(0.96)
+                                .motion(SPRING_SNAPPY)
+                                .on_press(move |_: &mut InboxState, tx: &mut Tx| {
+                                    let _ = tx.open_url(&url);
+                                })
+                                .child(el().size(5.0, 5.0).radius(2.5).fill(badge_fg))
+                                .child(
+                                    text(format!("v{} available ↗", upd.version))
+                                        .font(ty.small)
+                                        .color(badge_fg),
+                                ),
+                        );
+                    }
+                    ver_col
+                }),
         );
 
     // Right content pane

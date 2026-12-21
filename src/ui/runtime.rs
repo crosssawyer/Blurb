@@ -410,6 +410,7 @@ pub fn run_gui() {
                     st.shortcut_ids = ids;
                     st.refresh_thumbnails_async();
                     st.refresh_storage_stats_async();
+                    st.check_updates_async(false);
                 });
             }
             wire_ipc(handles.clone());

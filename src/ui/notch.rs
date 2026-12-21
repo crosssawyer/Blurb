@@ -12,8 +12,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rune::{
-    Color, Cx, El, Key, KeyEvent, Pixels, Shadow, SurfaceFit, SystemMaterial, TextEdit, Transition,
-    Tx, col, el, row, spacer, text, text_input,
+    Color, Cursor, Cx, DragItem, DragOutcome, El, Key, KeyEvent, Pixels, Shadow, SurfaceFit,
+    SystemMaterial, TextEdit, Transition, Tx, col, el, row, spacer, text, text_input,
 };
 
 use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry};
@@ -68,6 +68,7 @@ impl AutoHideTimer {
                             if let Some(h) = handles.get() {
                                 h.notch.update(move |n, _| {
                                     if n.hide_gen == token
+                                        && !n.dragging_thumb
                                         && !(n.hovered && matches!(n.mode, NotchMode::Captured))
                                     {
                                         n.collapse_to_idle();
@@ -118,9 +119,14 @@ pub struct NotchState {
     pub hovered: bool,
     pub open_todos: usize,
     pub last_capture_id: Option<u64>,
+    pub last_capture_path: Option<String>,
     pub last_capture_dims: (u32, u32),
     pub last_capture_app: Option<String>,
     pub last_thumb: Option<Pixels>,
+    pub dragging_thumb: bool,
+    /// `Some(0.0..=1.0)` while the GPU liquid bubble-pop burst is playing on drag-out.
+    pub pop_progress: Option<f32>,
+    pop_gen: u64,
     pub note_input: TextEdit,
     pub auto_hide_secs: u64,
     pub hide_gen: u64,
@@ -153,9 +159,13 @@ impl NotchState {
             hovered: false,
             open_todos,
             last_capture_id: None,
+            last_capture_path: None,
             last_capture_dims: (0, 0),
             last_capture_app: None,
             last_thumb: None,
+            dragging_thumb: false,
+            pop_progress: None,
+            pop_gen: 0,
             note_input: TextEdit::new(""),
             auto_hide_secs,
             hide_gen: 0,
@@ -188,9 +198,13 @@ impl NotchState {
             hovered: false,
             open_todos,
             last_capture_id: None,
+            last_capture_path: None,
             last_capture_dims: (0, 0),
             last_capture_app: None,
             last_thumb: None,
+            dragging_thumb: false,
+            pop_progress: None,
+            pop_gen: 0,
             note_input: TextEdit::new(""),
             auto_hide_secs,
             hide_gen: 0,
@@ -216,9 +230,11 @@ impl NotchState {
     pub fn enter_note_composer(&mut self, attach_last_capture: bool) {
         if !attach_last_capture {
             self.last_capture_id = None;
+            self.last_capture_path = None;
             self.last_thumb = None;
             self.last_capture_dims = (0, 0);
         }
+        self.dragging_thumb = false;
         self.note_input = TextEdit::new("");
         self.note_input.focused = true;
         self.mode = NotchMode::NoteComposer;
@@ -230,11 +246,63 @@ impl NotchState {
 
     pub fn collapse_to_idle(&mut self) {
         self.note_input.focused = false;
+        self.dragging_thumb = false;
+        self.pop_progress = None;
         self.mode = NotchMode::Idle;
         self.cancel_auto_hide();
         if let Some(h) = self.handles.get() {
             h.notch.release_keys();
             h.notch.fade_out(Duration::from_millis(160));
+        }
+    }
+
+    /// Launches a crisp 440ms 60fps GPU liquid bubble-pop burst (zero idle CPU after completion).
+    pub fn trigger_bubble_pop(&mut self) {
+        self.pop_gen = self.pop_gen.wrapping_add(1);
+        let burst_gen = self.pop_gen;
+        self.pop_progress = Some(0.0);
+        let handles = self.handles.clone();
+        std::thread::spawn(move || {
+            const DURATION_SECS: f32 = 0.44;
+            let start = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(16));
+                let t = (start.elapsed().as_secs_f32() / DURATION_SECS).min(1.0);
+                let Some(h) = handles.get() else { break };
+                let done = t >= 1.0;
+                h.notch.update(move |n, _| {
+                    if n.pop_gen == burst_gen {
+                        n.pop_progress = if done { None } else { Some(t) };
+                    }
+                });
+                if done {
+                    break;
+                }
+            }
+        });
+    }
+
+    pub fn on_thumb_drag_start(&mut self) {
+        self.dragging_thumb = true;
+        self.cancel_auto_hide();
+        self.trigger_bubble_pop();
+    }
+
+    pub fn on_thumb_drag_end(&mut self, outcome: DragOutcome) {
+        self.dragging_thumb = false;
+        match outcome {
+            DragOutcome::Copied | DragOutcome::Moved | DragOutcome::Linked => {
+                self.trigger_bubble_pop();
+                self.show_toast("Dropped capture", false, 1.6);
+            }
+            _ => {
+                if matches!(self.mode, NotchMode::Captured)
+                    && !self.hovered
+                    && self.auto_hide_secs > 0
+                {
+                    self.schedule_auto_hide(self.auto_hide_secs as f64);
+                }
+            }
         }
     }
 
@@ -346,21 +414,203 @@ fn hover_segment(
         .child(text(label).font(ty.label).color(p.text))
 }
 
-fn thumb_frame(thumb: Option<&Pixels>, w: f32, h: f32, p: Palette, ty: TypeScale) -> El {
-    let box_el = el()
+fn thumb_frame(
+    thumb: Option<&Pixels>,
+    can_drag: bool,
+    dragging: bool,
+    w: f32,
+    h: f32,
+    p: Palette,
+    ty: TypeScale,
+) -> El {
+    let mut box_el = el()
         .key("notch-thumb")
         .size(w, h)
         .radius(5.0)
         .continuous_corners()
         .clip_rounded(5.0)
         .fill(p.well)
-        .border(1.0, p.border);
+        .border(1.0, if dragging { p.primary_top } else { p.border });
+
+    if can_drag {
+        box_el = box_el
+            .hit()
+            .cursor(if dragging {
+                Cursor::Grabbing
+            } else {
+                Cursor::Grab
+            })
+            .hover_scale(1.06)
+            .scale(if dragging { 0.84 } else { 1.0 })
+            .opacity(if dragging { 0.34 } else { 1.0 })
+            .motion(SPRING_SNAPPY)
+            .drag_out(|s: &NotchState| {
+                s.last_capture_path
+                    .as_deref()
+                    .filter(|p| !p.is_empty())
+                    .map(|p| DragItem::new().file(p))
+            })
+            .on_drag_start(|s: &mut NotchState, _| s.on_thumb_drag_start())
+            .on_drag_end(|s: &mut NotchState, outcome, _| s.on_thumb_drag_end(outcome));
+    }
+
     if let Some(px) = thumb {
         box_el.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
     } else {
         box_el
             .center()
             .child(text("PNG").font(ty.small).color(p.text_muted))
+    }
+}
+
+/// Exact thumbnail center `(cx, cy)` in `NOTCH_CANVAS` coordinates so the liquid
+/// bubble-pop burst erupts directly from the dragged screenshot slot and spills freely
+/// past the notch bezel into open screen space.
+fn thumb_pop_origin(s: &NotchState) -> (f32, f32) {
+    let (cw, ch) = NOTCH_CANVAS;
+    match s.position {
+        HudPosition::Notch => {
+            let nh = even(s.geom.height.clamp(28.0, 44.0));
+            let (w, h, _) = notch_popout_dimensions(&s.mode, s.density, s.geom);
+            let left = (cw - w) * 0.5;
+            match s.density {
+                HudDensity::Compact => (left + 25.0, h * 0.5),
+                HudDensity::Standard => (left + 52.0, nh + 4.0 + (h - nh - 18.0) * 0.5),
+            }
+        }
+        HudPosition::Top => {
+            let (w, h) = notch_dimensions(&s.mode, s.density);
+            let left = (cw - w) * 0.5;
+            let cx = left + if s.density == HudDensity::Compact { 26.0 } else { 45.0 };
+            (cx, 8.0 + h * 0.5)
+        }
+        HudPosition::Bottom => {
+            let (w, h) = notch_dimensions(&s.mode, s.density);
+            let left = (cw - w) * 0.5;
+            let top = ch - 16.0 - h;
+            let cx = left + if s.density == HudDensity::Compact { 26.0 } else { 45.0 };
+            (cx, top + h * 0.5)
+        }
+    }
+}
+
+/// Non-hitting GPU liquid bubble-pop burst overlay: double expanding shockwave rings,
+/// brief warm core flash, and 10 radial matte-terracotta & pearl micro-droplets arcing
+/// outward with subtle gravity as the screenshot detaches from the notch.
+pub(crate) fn bubble_pop_layer(s: &NotchState, p: Palette) -> Option<El> {
+    let t = s.pop_progress?.clamp(0.0, 1.0);
+    let (cx, cy) = thumb_pop_origin(s);
+    let ease = 1.0 - (1.0 - t).powi(3);
+    let fade = (1.0 - t).powf(1.25);
+
+    let mut layer = el()
+        .key("bubble-pop-layer")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+
+    // 1. Brief warm center pop flash (t < 0.34)
+    if t < 0.34 {
+        let ft = t / 0.34;
+        let flash_r = 12.0 + 24.0 * (1.0 - (1.0 - ft).powi(2));
+        let flash_alpha = (1.0 - ft).powi(2) * 0.38;
+        layer = layer.child(
+            el().key("pop-flash")
+                .absolute(cx - flash_r, cy - flash_r)
+                .size(flash_r * 2.0, flash_r * 2.0)
+                .radius(flash_r)
+                .fill(p.primary_top.alpha(flash_alpha)),
+        );
+    }
+
+    // 2. Primary expanding glossy bubble shockwave ring
+    let r1 = 16.0 + 56.0 * ease;
+    let stroke1 = (3.4 * (1.0 - t * 0.78)).max(0.75);
+    layer = layer.child(
+        el().key("pop-ring-outer")
+            .absolute(cx - r1, cy - r1)
+            .size(r1 * 2.0, r1 * 2.0)
+            .radius(r1)
+            .border(stroke1, p.primary_top.alpha(0.92 * fade))
+            .box_shadow(Shadow::core_animation(
+                0.0,
+                0.0,
+                14.0 * (1.0 - t * 0.5),
+                p.primary_top.alpha(0.35 * fade),
+            )),
+    );
+
+    // 3. Secondary delayed warm-pearl inner ripple ring
+    if t > 0.06 {
+        let t2 = ((t - 0.06) / 0.94).clamp(0.0, 1.0);
+        let ease2 = 1.0 - (1.0 - t2).powi(3);
+        let fade2 = (1.0 - t2).powf(1.35);
+        let r2 = 10.0 + 40.0 * ease2;
+        let stroke2 = (2.2 * (1.0 - t2 * 0.75)).max(0.6);
+        layer = layer.child(
+            el().key("pop-ring-inner")
+                .absolute(cx - r2, cy - r2)
+                .size(r2 * 2.0, r2 * 2.0)
+                .radius(r2)
+                .border(stroke2, Color::srgb(0xF6F0E8).alpha(0.76 * fade2)),
+        );
+    }
+
+    // 4. 10 radial liquid droplets (terracotta, warm apricot & pearl) with subtle gravity arc
+    const DROPLETS: [(f32, f32, f32, u8); 10] = [
+        // (angle_deg, distance_px, base_diameter_px, color_kind: 0=terracotta, 1=pearl, 2=apricot)
+        (22.0, 62.0, 7.5, 0),
+        (56.0, 76.0, 8.5, 1),
+        (92.0, 68.0, 6.5, 0),
+        (124.0, 78.0, 8.0, 2),
+        (158.0, 58.0, 6.0, 1),
+        (198.0, 52.0, 5.5, 0),
+        (238.0, 46.0, 5.0, 1),
+        (282.0, 44.0, 4.8, 2),
+        (324.0, 56.0, 6.2, 0),
+        (74.0, 46.0, 4.4, 1),
+    ];
+
+    for (idx, &(deg, dist, base_d, kind)) in DROPLETS.iter().enumerate() {
+        let rad = deg.to_radians();
+        let travel = dist * ease;
+        let gravity = 16.0 * t * t;
+        let dx = rad.cos() * travel;
+        let dy = rad.sin() * travel + gravity;
+        // Brief initial swell then taper cleanly to zero
+        let size_scale = if t < 0.16 {
+            0.75 + (t / 0.16) * 0.40
+        } else {
+            (1.15 * (1.0 - (t - 0.16) / 0.84)).max(0.0)
+        };
+        let d = (base_d * size_scale).max(0.0);
+        if d < 0.6 {
+            continue;
+        }
+        let col = match kind {
+            0 => p.primary_top,
+            1 => Color::srgb(0xF6F0E8),
+            _ => Color::srgb(0xE89468),
+        };
+        let alpha = (0.95 * (1.0 - t).powf(0.9)).clamp(0.0, 1.0);
+        layer = layer.child(
+            el().key(format!("pop-drop-{idx}"))
+                .absolute(cx + dx - d * 0.5, cy + dy - d * 0.5)
+                .size(d, d)
+                .radius(d * 0.5)
+                .fill(col.alpha(alpha)),
+        );
+    }
+
+    Some(layer)
+}
+
+/// Snappy liquid recoil impulse on the notch housing when a thumbnail pops free.
+fn pop_recoil_scale(pop_progress: Option<f32>) -> f32 {
+    match pop_progress {
+        Some(t) => {
+            let t = t.clamp(0.0, 1.0);
+            1.0 + 0.024 * (t * std::f32::consts::PI).sin() * (1.0 - t)
+        }
+        None => 1.0,
     }
 }
 
@@ -506,8 +756,20 @@ fn notch_popout_view(s: &NotchState) -> El {
                     .grow(1.0)
                     .center_y()
                     .gap(8.0)
-                    .child(thumb_frame(s.last_thumb.as_ref(), 26.0, 19.0, p, ty))
-                    .child(text("Copied").font(ty.label).color(p.text)),
+                    .child(thumb_frame(
+                        s.last_thumb.as_ref(),
+                        s.last_capture_path.is_some(),
+                        s.dragging_thumb,
+                        26.0,
+                        19.0,
+                        p,
+                        ty,
+                    ))
+                    .child(
+                        text(if s.dragging_thumb { "Drop" } else { "Copied" })
+                            .font(ty.label)
+                            .color(if s.dragging_thumb { p.primary_top } else { p.text }),
+                    ),
             )
             // Physical camera housing clearance in dead center
             .child(el().w(nw).h(1.0))
@@ -608,7 +870,15 @@ fn notch_popout_view(s: &NotchState) -> El {
                             row()
                                 .grow(1.0)
                                 .center_y()
-                                .child(text("Copied").font(ty.label).color(p.text)),
+                                .child(
+                                    text(if s.dragging_thumb {
+                                        "Drop anywhere"
+                                    } else {
+                                        "Copied"
+                                    })
+                                    .font(ty.label)
+                                    .color(if s.dragging_thumb { p.primary_top } else { p.text }),
+                                ),
                         )
                         // Center webcam clearance
                         .child(el().w(nw).h(1.0))
@@ -642,7 +912,15 @@ fn notch_popout_view(s: &NotchState) -> El {
                         .pb(14.0)
                         .gap(14.0)
                         .center_y()
-                        .child(thumb_frame(s.last_thumb.as_ref(), 72.0, 52.0, p, ty))
+                        .child(thumb_frame(
+                            s.last_thumb.as_ref(),
+                            s.last_capture_path.is_some(),
+                            s.dragging_thumb,
+                            72.0,
+                            52.0,
+                            p,
+                            ty,
+                        ))
                         .child(
                             col()
                                 .grow(1.0)
@@ -766,7 +1044,15 @@ fn notch_popout_view(s: &NotchState) -> El {
 
             let mut input_row = row().w_full().px(16.0).pt(6.0).gap(12.0).center_y();
             if has_snap {
-                input_row = input_row.child(thumb_frame(s.last_thumb.as_ref(), 62.0, 44.0, p, ty));
+                input_row = input_row.child(thumb_frame(
+                    s.last_thumb.as_ref(),
+                    s.last_capture_path.is_some(),
+                    s.dragging_thumb,
+                    62.0,
+                    44.0,
+                    p,
+                    ty,
+                ));
             }
             input_row = input_row.child(
                 row()
@@ -889,6 +1175,7 @@ fn notch_popout_view(s: &NotchState) -> El {
     let notch_unit = row()
         .key("notch-shell")
         .items_start()
+        .scale(pop_recoil_scale(s.pop_progress))
         .motion(SPRING_NOTCH)
         .on_hover_change(|s: &mut NotchState, hovered: bool, _| {
             s.hovered = hovered;
@@ -896,7 +1183,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                 NotchMode::Idle if hovered => s.mode = NotchMode::Hover,
                 NotchMode::Hover if !hovered => s.mode = NotchMode::Idle,
                 NotchMode::Captured => {
-                    if hovered {
+                    if hovered || s.dragging_thumb {
                         s.cancel_auto_hide();
                     } else if s.auto_hide_secs > 0 {
                         s.schedule_auto_hide(s.auto_hide_secs as f64);
@@ -909,12 +1196,15 @@ fn notch_popout_view(s: &NotchState) -> El {
         .child(body)
         .child(notch_ear(false));
 
-    col()
+    let mut root = el()
         .key("notch-canvas")
         .w_full()
         .h_full()
-        .items_center()
-        .child(notch_unit)
+        .child(col().w_full().h_full().items_center().child(notch_unit));
+    if let Some(pop) = bubble_pop_layer(s, p) {
+        root = root.child(pop);
+    }
+    root
 }
 
 /// Floating bottom-center matte hardware pill.
@@ -969,8 +1259,20 @@ fn floating_pill_view(s: &NotchState) -> El {
             .gap(10.0)
             .center()
             .transition(swap)
-            .child(thumb_frame(s.last_thumb.as_ref(), 32.0, 24.0, p, ty))
-            .child(text("Copied").font(ty.body_medium).color(p.text))
+            .child(thumb_frame(
+                s.last_thumb.as_ref(),
+                s.last_capture_path.is_some(),
+                s.dragging_thumb,
+                32.0,
+                24.0,
+                p,
+                ty,
+            ))
+            .child(
+                text(if s.dragging_thumb { "Drop" } else { "Copied" })
+                    .font(ty.body_medium)
+                    .color(if s.dragging_thumb { p.primary_top } else { p.text }),
+            )
             .child(v_seam(p, 16.0))
             .child(
                 row()
@@ -1048,7 +1350,15 @@ fn floating_pill_view(s: &NotchState) -> El {
                 .gap(12.0)
                 .center_y()
                 .transition(swap)
-                .child(thumb_frame(s.last_thumb.as_ref(), 66.0, 50.0, p, ty))
+                .child(thumb_frame(
+                    s.last_thumb.as_ref(),
+                    s.last_capture_path.is_some(),
+                    s.dragging_thumb,
+                    66.0,
+                    50.0,
+                    p,
+                    ty,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -1180,7 +1490,15 @@ fn floating_pill_view(s: &NotchState) -> El {
 
             let mut top_row = row().w_full().px(14.0).pt(14.0).gap(12.0).center_y();
             if has_snap {
-                top_row = top_row.child(thumb_frame(s.last_thumb.as_ref(), 64.0, 46.0, p, ty));
+                top_row = top_row.child(thumb_frame(
+                    s.last_thumb.as_ref(),
+                    s.last_capture_path.is_some(),
+                    s.dragging_thumb,
+                    64.0,
+                    46.0,
+                    p,
+                    ty,
+                ));
             }
             top_row = top_row.child(
                 row()
@@ -1279,6 +1597,7 @@ fn floating_pill_view(s: &NotchState) -> El {
         .size(w, h)
         .radius(R_FRAME)
         .continuous_corners()
+        .scale(pop_recoil_scale(s.pop_progress))
         .motion(SPRING_NOTCH)
         .box_shadow(chassis_shadow_contact(p))
         .box_shadow(chassis_shadow_ambient(p))
@@ -1289,7 +1608,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                 NotchMode::Idle if hovered => s.mode = NotchMode::Hover,
                 NotchMode::Hover if !hovered => s.mode = NotchMode::Idle,
                 NotchMode::Captured => {
-                    if hovered {
+                    if hovered || s.dragging_thumb {
                         s.cancel_auto_hide();
                     } else if s.auto_hide_secs > 0 {
                         s.schedule_auto_hide(s.auto_hide_secs as f64);
@@ -1300,11 +1619,16 @@ fn floating_pill_view(s: &NotchState) -> El {
         })
         .child(chassis);
 
-    let canvas = col().key("notch-canvas").w_full().h_full().items_center();
-    match s.position {
+    let canvas = col().w_full().h_full().items_center();
+    let placed = match s.position {
         HudPosition::Top => canvas.pt(8.0).child(shell),
         HudPosition::Bottom | HudPosition::Notch => canvas.justify_end().pb(16.0).child(shell),
+    };
+    let mut root = el().key("notch-canvas").w_full().h_full().child(placed);
+    if let Some(pop) = bubble_pop_layer(s, p) {
+        root = root.child(pop);
     }
+    root
 }
 
 pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {

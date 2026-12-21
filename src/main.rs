@@ -9,6 +9,7 @@ mod model;
 mod platform;
 mod storage;
 mod ui;
+mod updates;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

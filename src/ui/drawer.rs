@@ -1,7 +1,8 @@
 //! Centered, tactile minimalist To-Do & Captures Inbox for Blurb.
 
 use rune::{
-    Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, el, row, text, text_input,
+    Color, Cursor, DragItem, El, Key, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, el, row, text,
+    text_input,
 };
 
 use crate::model::CaptureItem;
@@ -211,7 +212,8 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
         .child(leading);
 
     if has_img {
-        let thumb_box = el()
+        let drag_path = item.image_path.clone();
+        let mut thumb_box = el()
             .key(format!("thumb-{id}"))
             .size(64.0, 42.0)
             .radius(5.0)
@@ -219,10 +221,16 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .clip_rounded(5.0)
             .fill(p.well)
             .border(1.0, p.border)
+            .cursor(Cursor::Grab)
+            .hover_scale(1.04)
             .press_scale(0.97)
+            .motion(SPRING_SNAPPY)
             .on_press(move |s: &mut InboxState| {
                 begin_annotate_in_inbox(s, id);
             });
+        if let Some(path) = drag_path.filter(|p| !p.is_empty()) {
+            thumb_box = thumb_box.drag_out(move |_: &InboxState| Some(DragItem::new().file(&path)));
+        }
         let thumb_el = if let Some(px) = s.thumbs.get(&id) {
             thumb_box.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {
@@ -514,16 +522,62 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         } else {
             p.text_muted.alpha(0.75)
         };
-        content = content.child(
-            row()
-                .key("inbox-version-footer")
-                .w_full()
-                .px(22.0)
-                .pb(10.0)
-                .pt(2.0)
-                .center_y()
-                .child(text(format!("Blurb {APP_VERSION}")).font(ty.meta).color(ver_color)),
-        );
+        let mut footer = row()
+            .key("inbox-version-footer")
+            .w_full()
+            .px(22.0)
+            .pb(10.0)
+            .pt(2.0)
+            .gap(8.0)
+            .center_y()
+            .child(text(format!("Blurb {APP_VERSION}")).font(ty.meta).color(ver_color));
+
+        if let Some(upd) = &s.available_update {
+            let url = upd.url.clone();
+            let badge_bg = if s.theme == ThemePreset::MatteClay {
+                Color::WHITE.alpha(0.18)
+            } else {
+                p.primary_top.alpha(0.16)
+            };
+            let badge_border = if s.theme == ThemePreset::MatteClay {
+                Color::WHITE.alpha(0.30)
+            } else {
+                p.primary_top.alpha(0.40)
+            };
+            let badge_fg = if s.theme == ThemePreset::MatteClay {
+                p.header_text
+            } else {
+                p.primary_top
+            };
+            footer = footer.child(
+                row()
+                    .key("inbox-update-pill")
+                    .role("button")
+                    .label(format!("Download Blurb v{}", upd.version))
+                    .h(20.0)
+                    .px(8.0)
+                    .gap(5.0)
+                    .center()
+                    .radius(10.0)
+                    .continuous_corners()
+                    .fill(badge_bg)
+                    .border(1.0, badge_border)
+                    .hover(badge_border.alpha(0.28))
+                    .press_scale(0.96)
+                    .motion(SPRING_SNAPPY)
+                    .on_press(move |_: &mut InboxState, tx: &mut Tx| {
+                        let _ = tx.open_url(&url);
+                    })
+                    .child(el().size(5.0, 5.0).radius(2.5).fill(badge_fg))
+                    .child(
+                        text(format!("v{} available ↗", upd.version))
+                            .font(ty.small)
+                            .color(badge_fg),
+                    ),
+            );
+        }
+
+        content = content.child(footer);
     }
 
     el().w_full()

@@ -33,6 +33,7 @@ use crate::ui::drawer::FilterTab;
 use crate::ui::notch::{NotchMode, NotchState};
 use crate::ui::settings::SettingsTab;
 use crate::ui::theme::ThemePreset;
+use crate::updates::{ReleaseUpdate, check_latest_release};
 
 /// Lock-free shared handles set once at startup — eliminates re-entrant deadlocks.
 pub struct SharedHandles {
@@ -66,6 +67,9 @@ pub struct InboxState {
     pub thumbs_loading: HashSet<u64>,
     /// Cached `(image_file_count, total_bytes)` — refreshed off-thread on mutations, never inside `view()`.
     pub storage_stats: (usize, u64),
+    /// Quiet background GitHub Release update status (populated off-thread).
+    pub available_update: Option<ReleaseUpdate>,
+    pub checking_update: bool,
     pub annotating: Option<AnnotateSession>,
     pub banner: Option<String>,
     pub handles: Arc<OnceLock<SharedHandles>>,
@@ -91,6 +95,8 @@ impl InboxState {
             thumbs: HashMap::new(),
             thumbs_loading: HashSet::new(),
             storage_stats: (0, 0),
+            available_update: None,
+            checking_update: false,
             annotating: None,
             banner: None,
             handles,
@@ -163,6 +169,48 @@ impl InboxState {
             }
         });
     }
+
+    /// Quietly checks GitHub Releases on a background thread.
+    /// When `manual` is false (startup), stays completely silent unless a newer release is found.
+    pub fn check_updates_async(&mut self, manual: bool) {
+        if self.checking_update {
+            return;
+        }
+        self.checking_update = true;
+        let handles = self.handles.clone();
+        std::thread::spawn(move || {
+            if !manual {
+                // Brief startup grace delay so launch stays instant & zero-noise.
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            let result = check_latest_release();
+            if let Some(h) = handles.get() {
+                h.inbox.update(move |st, _| {
+                    st.checking_update = false;
+                    match result {
+                        Ok(Some(upd)) => {
+                            if manual {
+                                st.banner = Some(format!("Update available: v{}", upd.version));
+                            }
+                            st.available_update = Some(upd);
+                        }
+                        Ok(None) => {
+                            st.available_update = None;
+                            if manual {
+                                st.banner = Some("Blurb is up to date".into());
+                            }
+                        }
+                        Err(()) => {
+                            if manual {
+                                st.banner =
+                                    Some("Could not check GitHub Releases right now".into());
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
 }
 
 pub fn hud_placement(pos: HudPosition) -> OverlayPlacement {
@@ -213,9 +261,9 @@ pub fn preview_hud(s: &mut InboxState) {
         4.5
     };
 
-    // Prefer the user's latest real screenshot thumbnail if available, else a crisp cached demo thumb.
+    // Prefer the user's latest real screenshot thumbnail & file path if available, else a crisp demo.
     let latest_snap = s.store.items.iter().find(|i| i.has_image());
-    let (capture_id, dims, app, thumb) = if let Some(item) = latest_snap {
+    let (capture_id, capture_path, dims, app, thumb) = if let Some(item) = latest_snap {
         let px = s
             .thumbs
             .get(&item.id)
@@ -223,12 +271,26 @@ pub fn preview_hud(s: &mut InboxState) {
             .unwrap_or_else(demo_preview_thumb);
         (
             Some(item.id),
+            item.image_path.clone(),
             (item.image_width.max(840), item.image_height.max(520)),
             item.source_app.clone().or_else(|| Some("Preview".into())),
             px,
         )
     } else {
-        (None, (840, 520), Some("Preview".into()), demo_preview_thumb())
+        // Materialize a tiny demo PNG once in /tmp so even first-run Preview supports drag-out + bubble pop!
+        let demo_path = std::env::temp_dir().join("blurb-preview.png");
+        if !demo_path.exists()
+            && let Ok(bytes) = synthetic_demo_screen(480, 300).encode_png()
+        {
+            let _ = fs::write(&demo_path, bytes);
+        }
+        (
+            None,
+            Some(demo_path.to_string_lossy().into_owned()),
+            (840, 520),
+            Some("Preview".into()),
+            demo_preview_thumb(),
+        )
     };
 
     if let Some(h) = s.handles.get() {
@@ -239,9 +301,11 @@ pub fn preview_hud(s: &mut InboxState) {
             n.theme = theme;
             n.font = font;
             n.last_capture_id = capture_id;
+            n.last_capture_path = capture_path;
             n.last_capture_dims = dims;
             n.last_capture_app = app;
             n.last_thumb = Some(thumb);
+            n.dragging_thumb = false;
             n.mode = NotchMode::Captured;
             n.schedule_auto_hide(hide_secs);
         });
@@ -486,6 +550,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 });
             });
 
+            let exported_path_str = exported_path.to_string_lossy().into_owned();
             h.notch.update(move |n, tx| {
                 if let Some(img) = clip_img {
                     tx.copy_rich(ClipboardContent::new("").with_image(img));
@@ -493,9 +558,12 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 n.open_todos = open_count;
                 n.auto_hide_secs = auto_hide as u64;
                 n.last_capture_id = Some(item_id);
+                n.last_capture_path = Some(exported_path_str);
                 n.last_capture_dims = (px_w, px_h);
                 n.last_capture_app = source_app;
                 n.last_thumb = thumb_px;
+                n.dragging_thumb = false;
+                n.pop_progress = None;
                 n.mode = NotchMode::Captured;
                 n.schedule_auto_hide(auto_hide);
             });
