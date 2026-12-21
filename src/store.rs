@@ -303,8 +303,8 @@ impl Default for StoreData {
             next_id: 1,
             hud_position: HudPosition::Bottom,
             hud_density: HudDensity::Standard,
-            theme: "raptor".into(),
-            auto_hide_secs: 8,
+            theme: "charcoal".into(),
+            auto_hide_secs: 5,
             auto_copy: true,
             items: Vec::new(),
         }
@@ -400,10 +400,11 @@ impl StoreData {
             .and_then(Value::as_str)
             .unwrap_or("raptor")
             .to_owned();
-        let auto_hide_secs = get("auto_hide_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(8)
-            .clamp(3, 30);
+        let auto_hide_secs = match get("auto_hide_secs").and_then(Value::as_u64) {
+            Some(0) => 0,
+            Some(v) => v.clamp(3, 30),
+            None => 5,
+        };
         let auto_copy = get("auto_copy").and_then(Value::as_bool).unwrap_or(true);
         Self {
             next_id,

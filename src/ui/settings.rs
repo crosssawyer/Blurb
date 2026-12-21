@@ -231,18 +231,18 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 |s| crate::ui::set_auto_hide_secs(s, 5),
             ))
             .child(seg_option(
-                "set-delay-8",
-                "8s",
-                s.store.auto_hide_secs == 8,
+                "set-delay-10",
+                "10s",
+                s.store.auto_hide_secs == 10,
                 p,
-                |s| crate::ui::set_auto_hide_secs(s, 8),
+                |s| crate::ui::set_auto_hide_secs(s, 10),
             ))
             .child(seg_option(
-                "set-delay-15",
-                "15s",
-                s.store.auto_hide_secs == 15,
+                "set-delay-stay",
+                "Stay",
+                s.store.auto_hide_secs == 0,
                 p,
-                |s| crate::ui::set_auto_hide_secs(s, 15),
+                |s| crate::ui::set_auto_hide_secs(s, 0),
             )),
         p,
     );

@@ -187,7 +187,14 @@ pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
     s.store.auto_hide_secs = secs;
     let _ = save_store(&s.store);
-    s.banner = Some(format!("Auto-hide set to {secs}s"));
+    s.banner = Some(if secs == 0 {
+        "Post-capture HUD stays until dismissed".into()
+    } else {
+        format!("Auto-hide set to {secs}s")
+    });
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.auto_hide_secs = secs);
+    }
 }
 
 pub fn toggle_auto_copy(s: &mut InboxState) {
@@ -351,6 +358,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                     tx.copy_rich(ClipboardContent::new("").with_image(img));
                 }
                 n.open_todos = open_count;
+                n.auto_hide_secs = auto_hide as u64;
                 n.last_capture_id = Some(item_id);
                 n.last_capture_dims = (px_w, px_h);
                 n.last_capture_app = source_app;
@@ -926,7 +934,7 @@ fn populate_demo_data(s: &mut InboxState) {
         hud_position: HudPosition::Bottom,
         hud_density: HudDensity::Standard,
         theme: s.theme.as_str().to_owned(),
-        auto_hide_secs: 8,
+        auto_hide_secs: 5,
         auto_copy: true,
         items: vec![
             CaptureItem {
@@ -1007,7 +1015,7 @@ fn setup_notch_scene(
     let px = Pixels::new();
     px.set(thumb.width, thumb.height, thumb.data);
 
-    let mut ns = NotchState::new(3, theme, HudPosition::Bottom, density, s.handles.clone());
+    let mut ns = NotchState::new(3, theme, HudPosition::Bottom, density, 5, s.handles.clone());
     ns.mode = mode;
     ns.last_capture_id = Some(4);
     ns.last_capture_dims = (840, 520);
@@ -1201,6 +1209,7 @@ pub fn run_gui() {
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
         let initial_density = initial_store.hud_density;
+        let initial_auto_hide = initial_store.auto_hide_secs;
         let initial_theme = ThemePreset::from_str(&initial_store.theme);
 
         let notch_handle = app.overlay(
@@ -1223,6 +1232,7 @@ pub fn run_gui() {
                 initial_theme,
                 initial_pos,
                 initial_density,
+                initial_auto_hide,
                 handles.clone(),
             ),
         );

@@ -43,6 +43,7 @@ pub struct NotchState {
     pub last_capture_app: Option<String>,
     pub last_thumb: Option<Pixels>,
     pub note_input: TextEdit,
+    pub auto_hide_secs: u64,
     pub hide_gen: u64,
     pub handles: Arc<OnceLock<SharedHandles>>,
 }
@@ -53,6 +54,7 @@ impl NotchState {
         theme: ThemePreset,
         position: HudPosition,
         density: HudDensity,
+        auto_hide_secs: u64,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         Self {
@@ -67,6 +69,7 @@ impl NotchState {
             last_capture_app: None,
             last_thumb: None,
             note_input: TextEdit::new(""),
+            auto_hide_secs,
             hide_gen: 0,
             handles,
         }
@@ -74,6 +77,9 @@ impl NotchState {
 
     pub fn schedule_auto_hide(&mut self, secs: f64) {
         self.hide_gen = self.hide_gen.wrapping_add(1);
+        if secs <= 0.0 {
+            return;
+        }
         let token = self.hide_gen;
         let handles = self.handles.clone();
         std::thread::spawn(move || {
@@ -624,6 +630,15 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             match s.mode {
                 NotchMode::Idle if hovered => s.mode = NotchMode::Hover,
                 NotchMode::Hover if !hovered => s.mode = NotchMode::Idle,
+                NotchMode::Captured => {
+                    if hovered {
+                        // Pause auto-hide while choosing an option.
+                        s.hide_gen = s.hide_gen.wrapping_add(1);
+                    } else if s.auto_hide_secs > 0 {
+                        // Resume auto-hide once the pointer leaves without picking an option.
+                        s.schedule_auto_hide(s.auto_hide_secs as f64);
+                    }
+                }
                 _ => {}
             }
         })
