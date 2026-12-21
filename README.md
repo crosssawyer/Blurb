@@ -1,32 +1,110 @@
-# Blurb `v0.2.0`
+<p align="center">
+  <img src="docs/screenshots/icon.png" width="96" height="96" alt="Blurb App Icon" />
+</p>
 
-A fast, tactile native macOS screenshot, privacy-redaction, quick-note, and AI-agent-native to-do HUD built in Rust with Anomaly's **Rune** GPU UI framework (`#![forbid(unsafe_code)]`).
+<h1 align="center">Blurb</h1>
 
-## Install on macOS
+<p align="center">
+  A fast, native macOS screenshot, privacy-redaction, quick-note &amp; agent-ready to-do HUD.<br/>
+  Built in pure safe Rust (<code>#![forbid(unsafe_code)]</code>) with Anomaly's <strong>Rune</strong> GPU UI framework.
+</p>
 
-1. Download **`Blurb-v0.2.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases).
+<p align="center">
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.3.0 (.dmg)</strong></a>
+  &nbsp;·&nbsp;
+  macOS 13+ (Apple Silicon)
+  &nbsp;·&nbsp;
+  Built-in MCP Server
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hero-notch.png" width="600" alt="Blurb MacBook Notch Pop-Out HUD" />
+</p>
+
+---
+
+## Install
+
+1. Download **`Blurb-v0.3.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
-3. **First launch (macOS Gatekeeper):** Because v0.2.0 is ad-hoc signed rather than notarized with a paid Apple Developer ID certificate, macOS flags downloaded apps on first open:
-   - Open **Blurb** once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** (only needed once).
-   - *Or* run `xattr -dr com.apple.quarantine /Applications/Blurb.app` in Terminal.
-4. On your first screenshot, macOS will ask for **Screen Recording** permission for **Blurb** (and **Accessibility** if needed for global shortcuts).
+3. On first launch, Blurb opens a short **Setup Wizard** to choose your placement, customize shortcuts, and try pulling a capture straight out of the notch.
+
+> **First open (macOS Gatekeeper):** Because builds are currently ad-hoc signed, macOS asks once before opening — open **System Settings → Privacy & Security → Open Anyway**, or run:
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/Blurb.app
+> ```
+
+---
+
+## Look & Feel
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/inbox.png" alt="Blurb To-Do & Captures Inbox" /><br/>
+      <sub><strong>Opt-in To-Dos &amp; Captures Inbox</strong> — screenshots stay out of your to-dos until you promote them.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/annotate.png" alt="Annotation & Privacy Redaction Studio" /><br/>
+      <sub><strong>Annotation &amp; Privacy Blur</strong> — arrows, boxes, highlights, and irreversible pixelation baked off-thread.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Native Sidebar Settings" /><br/>
+      <sub><strong>Live Position &amp; Surface Themes</strong> — Bottom, Top, or MacBook Notch · Charcoal, Stone &amp; Matte Clay.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/wizard.png" alt="First-Run Setup Wizard" /><br/>
+      <sub><strong>Interactive Setup Wizard</strong> — configure placement, shortcuts, and test drag-out in 30 seconds.</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Highlights
 
-- **Bottom, Top & MacBook Notch Pop-Out (Live Previewable):**
-  - Choose between a floating **Bottom** pill, floating **Top** pill, or an authentic **MacBook Notch** pop-out flush at `y = 0` with GPU-antialiased concave bezel ears and automatic camera-housing clearance.
-  - Supports both **Standard** and **Compact** (single-line pill / Dynamic Island sideways wings) styles, plus live preview directly inside **Settings → General**.
-- **Instant Region Capture → Immediate Clipboard:** Press `⌥⇧S` (adjustable) to open a prewarmed transparent GPU reticle, drag any region, and copy straight to clipboard with a 5-second auto-hide preview (pauses on hover).
-- **Opt-In To-Dos (No Screenshot Clutter):** Screenshots stay in your clipboard and **Snaps** history until you choose to promote one — press `N` to attach a blurb (`#tags`), `T` to add straight to To-Dos, or `A` to open the Annotation & Privacy Blur Studio.
-- **Privacy Redaction & Annotation Studio:** Anti-aliased Arrows (`1`), Boxes (`2`), irreversible pixelation Privacy Blurs (`3`), and Highlights (`4`) baked off-thread before clipboard or MCP agents see the PNG.
-- **Tactile Hardware Themes & Live Typography:** Switch live between **Charcoal**, **Stone**, and **Matte Clay** surfaces (1:1 bead-blasted matte micro-grain + continuous corners) and **Geist + SF Mono** (default), **SF Mono**, **Geist**, or **Geist Mono**.
-- **Adjustable Live Keybinds:** Rebind every global shortcut and post-capture HUD key live in **Settings → Shortcuts** with macOS conflict detection and one-click Reset.
-- **Clean Local Storage & Auto-Cleanup:** Saves screenshots to `~/Documents/Blurb/Screenshots/` and notes to `~/Documents/Blurb/notes.json`, with automatic 7-day cleanup (`7d` / `30d` / `90d` / `Never`) and an **Open Folder** shortcut.
-- **Agent-Native CLI & MCP Server:** Built-in `blurb mcp` stdio JSON-RPC 2.0 server and CLI subcommands connected to the running HUD via Unix-socket IPC.
+- **MacBook Notch, Top, or Bottom HUD** — Flush `y = 0` MacBook notch pop-out with GPU-antialiased concave bezel ears and automatic camera clearance, or floating Top / Bottom pills in Standard or Compact density.
+- **Drag-Out from Notch** — Grab any captured thumbnail right out of the notch (or Inbox) with half-tension resistance and a subtle bubble shake to drop the PNG straight into Slack, Mail, Keynote, GitHub, or Finder.
+- **Instant Capture → Clipboard** — Prewarmed transparent GPU reticle (`⌥⇧S`) copies immediately to your clipboard and auto-hides after 5 seconds (pauses on hover).
+- **Opt-In Blurbs & Redaction** — Press `N` to attach a quick note (`#tags`), `T` to save as a to-do, or `A` to add arrows, boxes, highlights, and irreversible privacy blurs.
+- **Live-Adjustable Shortcuts** — Rebind every global and post-capture key live in **Settings → Shortcuts** with macOS conflict detection.
+- **Clean Local Storage** — Captures live in `~/Documents/Blurb/Screenshots/` with automatic 7-day cleanup (`7d` / `30d` / `90d` / `Never`).
+- **Quiet Update Checks** — Checks GitHub Releases silently in the background and shows a subtle badge when a new build is ready.
+- **Agent-Native CLI & MCP** — Built-in stdio JSON-RPC 2.0 `blurb mcp` server synced live to the HUD over Unix-socket IPC.
 
-## Build from Source & Package `.dmg`
+---
 
-Clone with submodules (pulls Anomaly's `rune` into `vendor/rune`):
+## Default Shortcuts
+
+*Every shortcut is customizable in **Settings → Shortcuts**.*
+
+| Shortcut | Action |
+| --- | --- |
+| `⌥⇧S` | Capture region → copy to clipboard → show HUD |
+| `⌥⇧N` | Quick note straight to To-Dos |
+| `⌥⇧T` | Toggle Inbox window |
+| `N` / `T` / `A` | *(After capture)* Attach note · Add to To-Dos · Annotate & redact |
+| `⌘,` | Open Settings |
+
+---
+
+## CLI & Agent MCP
+
+The CLI binary lives at `/Applications/Blurb.app/Contents/MacOS/blurb` (or `./target/release/blurb` when built from source):
+
+```bash
+blurb add "Check corridor telemetry spike #rail #exec"
+blurb list [--status open|done|snaps|all] [--tag rail] [--json]
+blurb done 1
+blurb notify "Triaged 3 captures"
+blurb mcp
+```
+
+---
+
+## Build from Source
 
 ```bash
 git clone --recurse-submodules https://github.com/crosssawyer/Blurb.git
@@ -34,28 +112,6 @@ cd Blurb
 ./scripts/package-dmg.sh
 ```
 
-That compiles `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and creates `dist/Blurb-v0.2.0-macos-arm64.dmg`. *(Pass `SIGN_IDENTITY="Developer ID Application: ..."` to sign with an Apple Developer certificate.)*
+Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.3.0-macos-arm64.dmg`.
 
-## Default Shortcuts *(all customizable in Settings → Shortcuts)*
-
-| Shortcut | Action |
-| --- | --- |
-| `⌥⇧S` | Capture screen region → immediate clipboard copy → preview HUD |
-| `⌥⇧N` | Quick note straight to To-Dos |
-| `⌥⇧T` | Toggle Blurb Inbox window |
-| `N` *(after capture)* | Attach note & add capture to To-Dos |
-| `T` *(after capture)* | Add capture straight to To-Dos |
-| `A` *(after capture)* | Open Annotation & Privacy Blur Studio |
-| `⌘,` | Open Settings |
-
-## CLI & Agent MCP Usage
-
-The CLI lives inside the app bundle at `/Applications/Blurb.app/Contents/MacOS/blurb` (or `./target/release/blurb` when built from source):
-
-```bash
-blurb add "Check PTC corridor telemetry spike #rail #exec"
-blurb list [--status open|done|snaps|all] [--tag rail] [--json]
-blurb done 1
-blurb notify "Finished triaging 3 rail captures"
-blurb mcp
-```
+*(Tip: create a self-signed Code Signing certificate named `Blurb Dev` in Keychain Access — or pass `SIGN_IDENTITY="Developer ID Application: ..."` — so macOS preserves Screen Recording permissions across rebuilds.)*
