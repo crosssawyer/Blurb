@@ -19,6 +19,8 @@ static GEIST_VARIABLE: &[u8] =
 static GEIST_MONO_VARIABLE: &[u8] =
     include_bytes!("../../vendor/rune/www/public/fonts/geist-mono.ttf");
 
+pub const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
 pub const FONTS: &[&[u8]] = &[GEIST_VARIABLE, GEIST_MONO_VARIABLE];
 pub const FAMILIES: (&str, &str) = ("Geist", "Geist Mono");
 

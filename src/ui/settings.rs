@@ -14,7 +14,7 @@ use crate::ui::icons::{
     icon_sliders, icon_terminal,
 };
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
+    APP_VERSION, Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
     button_contact_shadow, grain_overlay, h_seam, inset_recess, inset_top_light, seg_button,
     seg_group, style_card, style_primary_btn, style_tactile_btn,
 };
@@ -1109,7 +1109,31 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
         .child(col().w_full().py(10.0).gap(6.0).child(nav_list))
         .child(spacer())
         .child(el().w_full().h(1.0).fill(sidebar_border))
-        .child(col().w_full().padding(10.0).child(back_btn));
+        .child(
+            col()
+                .w_full()
+                .px(10.0)
+                .pt(8.0)
+                .pb(10.0)
+                .gap(4.0)
+                .child(back_btn)
+                .child(
+                    row()
+                        .key("settings-version")
+                        .w_full()
+                        .px(10.0)
+                        .pt(2.0)
+                        .child(
+                            text(format!("Blurb {APP_VERSION}"))
+                                .font(ty.meta)
+                                .color(if is_clay {
+                                    p.header_muted.alpha(0.72)
+                                } else {
+                                    p.text_muted.alpha(0.75)
+                                }),
+                        ),
+                ),
+        );
 
     // Right content pane
     let pane_body = match active_tab {

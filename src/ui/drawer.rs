@@ -13,7 +13,7 @@ use crate::ui::icons::{
     icon_camera, icon_check, icon_close, icon_copy, icon_pencil, icon_plus, icon_sliders,
 };
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
+    APP_VERSION, Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
     button_contact_shadow, grain_overlay, h_seam, header_divider, inset_recess, inset_top_light,
     style_card, style_primary_btn, style_tactile_btn,
 };
@@ -508,6 +508,22 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .child(banner_bar("dismiss-banner", 16.0, msg, p, ty, |s: &mut InboxState| {
                 s.banner = None
             }));
+    } else {
+        let ver_color = if s.theme == ThemePreset::MatteClay {
+            p.header_muted.alpha(0.75)
+        } else {
+            p.text_muted.alpha(0.75)
+        };
+        content = content.child(
+            row()
+                .key("inbox-version-footer")
+                .w_full()
+                .px(22.0)
+                .pb(10.0)
+                .pt(2.0)
+                .center_y()
+                .child(text(format!("Blurb {APP_VERSION}")).font(ty.meta).color(ver_color)),
+        );
     }
 
     el().w_full()

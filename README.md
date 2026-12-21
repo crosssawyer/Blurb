@@ -1,19 +1,19 @@
-# Blurb (SnapNote)
+# Blurb `v0.1.0`
 
-A fast, native macOS screenshot, privacy-redaction, quick-note, and AI-agent-native to-do HUD built in Rust with Anomaly's **Rune** GPU UI framework (`#![forbid(unsafe_code)]`).
+A fast, tactile native macOS screenshot, privacy-redaction, quick-note, and AI-agent-native to-do HUD built in Rust with Anomaly's **Rune** GPU UI framework (`#![forbid(unsafe_code)]`).
 
-## Features
+## Highlights
 
-- **Hotkey-Only HUD (`BOTTOM CENTER` / `TOP NOTCH`)** — Stays completely invisible until summoned. Appears at bottom-center by default (configurable to Top Notch in Settings) with 120Hz Rune spring animations and two live industrial themes: **`RAPTOR`** (matte dark graphite) and **`STAINLESS`** (brushed aluminum light).
-- **Zero-Lag Region Capture → Immediate Clipboard** — Press `⌥⇧S` to open a prewarmed transparent GPU reticle immediately. Drag any region and release: only that rectangle is captured and copied straight to your clipboard.
-- **Opt-In To-Dos (No Screenshot Clutter)** — Regular screenshots stay in your clipboard and **`SNAPS`** history without polluting your To-Do list. Promote a capture to your To-Do list only when you want it:
-  - Press **`N`** right after capturing to attach a blurb (with `#tags`) and add it to To-Dos.
-  - Press **`T`** right after capturing to add the screenshot straight to To-Dos in one keypress.
-  - Press **`A`** to annotate/redact and optionally toggle **`TO-DO`** before saving.
-  - Or click **`+ TO-DO`** on any past capture in the **`SNAPS`** tab.
-- **Privacy Redaction & Annotation Studio** — Arrows (`1`), Boxes (`2`), destructive pixelation Privacy Blurs (`3`), and Highlights (`4`). Exported PNGs permanently bake blurs before clipboard or MCP agents ever see them.
-- **In-App Settings (`⌘,`)** — Switch themes (`RAPTOR` / `STAINLESS`), HUD anchor (`BOTTOM CENTER` / `TOP NOTCH`), auto-dismiss timeout (`5S` / `8S` / `15S`), immediate clipboard copy toggle, shortcuts reference, one-click MCP JSON copy, and done-item pruning.
-- **Agent-Native CLI & MCP Server** — Built-in `snapnote mcp` stdio JSON-RPC 2.0 server and CLI subcommands so AI agents can list/update to-dos, inspect redacted captures, and pulse your HUD via Unix socket IPC.
+- **Bottom, Top & MacBook Notch Pop-Out (Live Previewable):**
+  - Choose between a floating **Bottom** pill, floating **Top** pill, or an authentic **MacBook Notch** pop-out flush at `y = 0` with GPU-antialiased concave bezel ears and automatic camera-housing clearance.
+  - Supports both **Standard** and **Compact** (single-line pill / Dynamic Island sideways wings) styles, plus live preview directly inside **Settings → General**.
+- **Instant Region Capture → Immediate Clipboard:** Press `⌥⇧S` (adjustable) to open a prewarmed transparent GPU reticle, drag any region, and copy straight to clipboard with a 5-second auto-hide preview (pauses on hover).
+- **Opt-In To-Dos (No Screenshot Clutter):** Screenshots stay in your clipboard and **Snaps** history until you choose to promote one — press `N` to attach a blurb (`#tags`), `T` to add straight to To-Dos, or `A` to open the Annotation & Privacy Blur Studio.
+- **Privacy Redaction & Annotation Studio:** Anti-aliased Arrows (`1`), Boxes (`2`), irreversible pixelation Privacy Blurs (`3`), and Highlights (`4`) baked off-thread before clipboard or MCP agents see the PNG.
+- **Tactile Hardware Themes & Live Typography:** Switch live between **Charcoal**, **Stone**, and **Matte Clay** surfaces (1:1 bead-blasted matte micro-grain + continuous corners) and **Geist + SF Mono** (default), **SF Mono**, **Geist**, or **Geist Mono**.
+- **Adjustable Live Keybinds:** Rebind every global shortcut and post-capture HUD key live in **Settings → Shortcuts** with macOS conflict detection and one-click Reset.
+- **Clean Local Storage & Auto-Cleanup:** Saves screenshots to `~/Documents/Blurb/Screenshots/` and notes to `~/Documents/Blurb/notes.json`, with automatic 7-day cleanup (`7d` / `30d` / `90d` / `Never`) and an **Open Folder** shortcut.
+- **Agent-Native CLI & MCP Server:** Built-in `snapnote mcp` stdio JSON-RPC 2.0 server and CLI subcommands connected to the running HUD via Unix-socket IPC.
 
 ## Quick Start
 
@@ -28,18 +28,18 @@ cargo build --release
 
 *(Pass `--open` to launch directly into the Inbox window.)*
 
-> **macOS Permissions:** On first capture, macOS will ask for **Screen Recording** permission for your terminal / binary (and **Accessibility** if needed for global shortcuts).
+> **macOS Permissions:** On first capture, macOS will prompt for **Screen Recording** permission for your terminal or binary (and **Accessibility** if needed for global shortcuts).
 
-## Hotkeys
+## Default Shortcuts *(all customizable in Settings → Shortcuts)*
 
 | Shortcut | Action |
 | --- | --- |
-| `⌥⇧S` | Capture screen region → immediate clipboard copy → HUD prompt |
-| `N` *(after capture)* | Attach note blurb & add capture to To-Dos |
-| `T` *(after capture)* | Add captured screenshot straight to To-Do list |
-| `A` *(after capture)* | Open Annotation & Privacy Redact Studio |
-| `⌥⇧N` | Quick blurb note straight to To-Dos |
-| `⌥⇧T` | Toggle To-Do & Visual Captures Inbox |
+| `⌥⇧S` | Capture screen region → immediate clipboard copy → preview HUD |
+| `⌥⇧N` | Quick note straight to To-Dos |
+| `⌥⇧T` | Toggle Blurb Inbox window |
+| `N` *(after capture)* | Attach note & add capture to To-Dos |
+| `T` *(after capture)* | Add capture straight to To-Dos |
+| `A` *(after capture)* | Open Annotation & Privacy Blur Studio |
 | `⌘,` | Open Settings |
 
 ## CLI & Agent MCP Usage
