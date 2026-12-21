@@ -26,7 +26,7 @@ use crate::capture::{
 };
 use crate::store::{
     Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, IpcCommand, StoreData, ToolKind,
-    alloc_media_paths, ensure_dirs, load_store, save_store, spawn_ipc_listener,
+    alloc_media_paths, delete_item_files, ensure_dirs, load_store, save_store, spawn_ipc_listener,
 };
 use crate::ui::annotate::{AnnotateSession, annotate_view};
 use crate::ui::capture_overlay::{
@@ -37,7 +37,7 @@ use crate::ui::notch::{
     NOTCH_CANVAS, NotchMode, NotchState, notch_dimensions, notch_on_key, notch_poll,
     notch_scene_backdrop, notch_view,
 };
-use crate::ui::settings::settings_view;
+use crate::ui::settings::{SettingsTab, settings_view};
 use crate::ui::theme::{FAMILIES, FONTS, ThemePreset};
 
 /// Lock-free shared handles set once at startup — eliminates any possibility of re-entrant deadlocks.
@@ -62,6 +62,7 @@ pub struct InboxState {
     pub theme: ThemePreset,
     pub hud_position: HudPosition,
     pub show_settings: bool,
+    pub settings_tab: SettingsTab,
     pub store: StoreData,
     pub filter: FilterTab,
     pub quick_add: TextEdit,
@@ -83,6 +84,7 @@ impl InboxState {
             theme,
             hud_position,
             show_settings: false,
+            settings_tab: SettingsTab::General,
             store,
             filter: FilterTab::Open,
             quick_add: TextEdit::new(""),
@@ -206,6 +208,20 @@ pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
     }
 }
 
+pub fn set_retention_days(s: &mut InboxState, days: u64) {
+    s.store.retention_days = days;
+    let pruned = s.store.prune_expired();
+    let _ = save_store(&s.store);
+    sync_notch_open_count(&s.handles, s.store.open_count());
+    s.banner = Some(if days == 0 {
+        "Auto-delete disabled — keeping captures forever".into()
+    } else if pruned > 0 {
+        format!("Auto-delete set to {days} days · removed {pruned} expired")
+    } else {
+        format!("Auto-delete set to {days} days")
+    });
+}
+
 pub fn toggle_auto_copy(s: &mut InboxState) {
     s.store.auto_copy = !s.store.auto_copy;
     let _ = save_store(&s.store);
@@ -229,13 +245,13 @@ pub fn copy_mcp_config(s: &mut InboxState, tx: &mut Tx) {
 
 pub fn clear_completed_items(s: &mut InboxState) {
     let before = s.store.items.len();
-    let done_ids: Vec<u64> = s
-        .store
-        .items
-        .iter()
-        .filter(|i| i.is_todo && i.done)
-        .map(|i| i.id)
-        .collect();
+    let mut done_ids = Vec::new();
+    for item in &s.store.items {
+        if item.is_todo && item.done {
+            done_ids.push(item.id);
+            delete_item_files(item);
+        }
+    }
     s.store.items.retain(|i| !(i.is_todo && i.done));
     for id in done_ids {
         s.thumbs.remove(&id);
@@ -577,6 +593,9 @@ pub fn toggle_item_done(s: &mut InboxState, id: u64) {
 }
 
 pub fn delete_item(s: &mut InboxState, id: u64) {
+    if let Some(item) = s.store.items.iter().find(|i| i.id == id) {
+        delete_item_files(item);
+    }
     s.store.items.retain(|i| i.id != id);
     s.thumbs.remove(&id);
     let _ = save_store(&s.store);
@@ -946,9 +965,10 @@ fn populate_demo_data(s: &mut InboxState) {
         hud_position: HudPosition::Bottom,
         hud_density: HudDensity::Standard,
         theme: s.theme.as_str().to_owned(),
-        font: FontPreset::SfMono,
+        font: FontPreset::GeistSf,
         auto_hide_secs: 5,
         auto_copy: true,
+        retention_days: 7,
         items: vec![
             CaptureItem {
                 id: 4,
@@ -1031,7 +1051,7 @@ fn setup_notch_scene(
     let mut ns = NotchState::new(
         3,
         theme,
-        FontPreset::SfMono,
+        FontPreset::GeistSf,
         HudPosition::Bottom,
         density,
         5,
@@ -1142,11 +1162,25 @@ pub fn run_gui() {
                     s.theme = ThemePreset::Charcoal;
                     populate_demo_data(s);
                     s.show_settings = true;
+                    s.settings_tab = SettingsTab::General;
+                }),
+                ("settings-appearance", |s| {
+                    s.theme = ThemePreset::Charcoal;
+                    populate_demo_data(s);
+                    s.show_settings = true;
+                    s.settings_tab = SettingsTab::Appearance;
+                }),
+                ("settings-storage", |s| {
+                    s.theme = ThemePreset::Charcoal;
+                    populate_demo_data(s);
+                    s.show_settings = true;
+                    s.settings_tab = SettingsTab::Storage;
                 }),
                 ("settings-clay", |s| {
                     s.theme = ThemePreset::MatteClay;
                     populate_demo_data(s);
                     s.show_settings = true;
+                    s.settings_tab = SettingsTab::Appearance;
                 }),
                 ("notch-idle", |s| setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Charcoal, HudDensity::Standard)),
                 ("notch-hover", |s| setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Charcoal, HudDensity::Standard)),

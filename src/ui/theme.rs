@@ -246,41 +246,62 @@ pub struct TypeScale {
 
 impl TypeScale {
     pub fn for_font(preset: FontPreset) -> Self {
-        let (fam, is_mono, mono_fam) = match preset {
-            FontPreset::SfMono => (Family::SystemMono, true, Family::SystemMono),
-            FontPreset::Geist => (Family::Sans, false, Family::Mono),
-            FontPreset::GeistMono => (Family::Mono, true, Family::Mono),
-        };
-        if is_mono {
-            Self {
-                title: TextStyle::new(12.5, 600.0).family(fam).tracking(-0.2),
-                body: TextStyle::new(12.0, 450.0).family(fam).tracking(-0.1),
-                body_medium: TextStyle::new(12.0, 540.0).family(fam).tracking(-0.15),
-                label: TextStyle::new(11.5, 520.0).family(fam).tracking(-0.1),
-                meta: TextStyle::new(10.5, 440.0).family(fam),
-                small: TextStyle::new(10.5, 520.0).family(fam),
-                mono: TextStyle::new(10.5, 480.0).family(mono_fam).features("'tnum' 1"),
-            }
-        } else {
-            Self {
-                title: TextStyle::new(13.5, 600.0).family(fam).tracking(-0.2),
-                body: TextStyle::new(13.0, 450.0).family(fam),
-                body_medium: TextStyle::new(13.0, 520.0).family(fam),
-                label: TextStyle::new(12.0, 520.0).family(fam),
-                meta: TextStyle::new(11.5, 440.0).family(fam),
-                small: TextStyle::new(11.0, 520.0).family(fam),
-                mono: TextStyle::new(11.0, 480.0).family(mono_fam).features("'tnum' 1"),
-            }
+        match preset {
+            // Paired: Geist clean Swiss sans for UI & blurbs + SF Mono for metadata, dims, tags, keycaps
+            FontPreset::GeistSf => Self {
+                title: TextStyle::new(13.5, 600.0).family(Family::Sans).tracking(-0.2),
+                body: TextStyle::new(13.0, 450.0).family(Family::Sans),
+                body_medium: TextStyle::new(13.0, 520.0).family(Family::Sans),
+                label: TextStyle::new(12.0, 520.0).family(Family::Sans),
+                meta: TextStyle::new(10.5, 450.0).family(Family::SystemMono),
+                small: TextStyle::new(10.5, 520.0).family(Family::SystemMono),
+                mono: TextStyle::new(10.5, 480.0)
+                    .family(Family::SystemMono)
+                    .features("'tnum' 1"),
+            },
+            FontPreset::SfMono => Self {
+                title: TextStyle::new(12.5, 600.0).family(Family::SystemMono).tracking(-0.2),
+                body: TextStyle::new(12.0, 450.0).family(Family::SystemMono).tracking(-0.1),
+                body_medium: TextStyle::new(12.0, 540.0).family(Family::SystemMono).tracking(-0.15),
+                label: TextStyle::new(11.5, 520.0).family(Family::SystemMono).tracking(-0.1),
+                meta: TextStyle::new(10.5, 440.0).family(Family::SystemMono),
+                small: TextStyle::new(10.5, 520.0).family(Family::SystemMono),
+                mono: TextStyle::new(10.5, 480.0)
+                    .family(Family::SystemMono)
+                    .features("'tnum' 1"),
+            },
+            FontPreset::Geist => Self {
+                title: TextStyle::new(13.5, 600.0).family(Family::Sans).tracking(-0.2),
+                body: TextStyle::new(13.0, 450.0).family(Family::Sans),
+                body_medium: TextStyle::new(13.0, 520.0).family(Family::Sans),
+                label: TextStyle::new(12.0, 520.0).family(Family::Sans),
+                meta: TextStyle::new(11.5, 440.0).family(Family::Sans),
+                small: TextStyle::new(11.0, 520.0).family(Family::Sans),
+                mono: TextStyle::new(11.0, 480.0)
+                    .family(Family::Mono)
+                    .features("'tnum' 1"),
+            },
+            FontPreset::GeistMono => Self {
+                title: TextStyle::new(12.5, 600.0).family(Family::Mono).tracking(-0.2),
+                body: TextStyle::new(12.0, 450.0).family(Family::Mono).tracking(-0.1),
+                body_medium: TextStyle::new(12.0, 540.0).family(Family::Mono).tracking(-0.15),
+                label: TextStyle::new(11.5, 520.0).family(Family::Mono).tracking(-0.1),
+                meta: TextStyle::new(10.5, 440.0).family(Family::Mono),
+                small: TextStyle::new(10.5, 520.0).family(Family::Mono),
+                mono: TextStyle::new(10.5, 480.0)
+                    .family(Family::Mono)
+                    .features("'tnum' 1"),
+            },
         }
     }
 }
 
 pub fn font_label_default() -> TextStyle {
-    TypeScale::for_font(FontPreset::SfMono).label
+    TypeScale::for_font(FontPreset::GeistSf).label
 }
 
 pub fn font_mono_default() -> TextStyle {
-    TypeScale::for_font(FontPreset::SfMono).mono
+    TypeScale::for_font(FontPreset::GeistSf).mono
 }
 
 /// Crisp 1:1 bead-blasted anodized matte micro-grain texture (cached once per polarity).
