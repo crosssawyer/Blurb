@@ -2,21 +2,21 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, text};
 
-use crate::store::{HudDensity, HudPosition, data_dir};
+use crate::store::{FontPreset, HudDensity, HudPosition, data_dir};
 use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CTRL, SPRING_SNAPPY, ThemePreset, button_contact_shadow, font_body_medium,
-    font_label, font_meta, font_mono, font_small, font_title, grain_overlay, h_seam, inset_recess,
-    inset_top_light, keycap, style_card, style_primary_btn, style_tactile_btn,
+    Palette, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow, grain_overlay,
+    h_seam, inset_recess, inset_top_light, keycap, style_card, style_primary_btn,
+    style_tactile_btn,
 };
 
-fn section_label(title: &'static str, theme: ThemePreset, p: Palette) -> El {
+fn section_label(title: &'static str, theme: ThemePreset, p: Palette, ty: TypeScale) -> El {
     let color = if theme == ThemePreset::MatteClay {
         p.header_text
     } else {
         p.text_secondary
     };
-    text(title).font(font_label()).color(color)
+    text(title).font(ty.label).color(color)
 }
 
 fn seg_option(
@@ -24,6 +24,7 @@ fn seg_option(
     label: &'static str,
     active: bool,
     p: Palette,
+    ty: TypeScale,
     on_press: impl Fn(&mut InboxState) + 'static,
 ) -> El {
     let mut b = row()
@@ -31,7 +32,7 @@ fn seg_option(
         .role("button")
         .label(label)
         .h(25.0)
-        .px(11.0)
+        .px(10.0)
         .center()
         .radius(5.0)
         .continuous_corners()
@@ -50,7 +51,7 @@ fn seg_option(
     }
     b.child(
         text(label)
-            .font(font_label())
+            .font(ty.label)
             .color(if active { p.text } else { p.text_secondary }),
     )
 }
@@ -64,7 +65,7 @@ fn seg_group(e: El, p: Palette) -> El {
         .box_shadow(inset_recess(p))
 }
 
-fn setting_row(title: &'static str, desc: &'static str, control: El, p: Palette) -> El {
+fn setting_row(title: &'static str, desc: &'static str, control: El, p: Palette, ty: TypeScale) -> El {
     row()
         .w_full()
         .px(14.0)
@@ -79,25 +80,26 @@ fn setting_row(title: &'static str, desc: &'static str, control: El, p: Palette)
                 .h_fit()
                 .justify_center()
                 .gap(2.0)
-                .child(text(title).font(font_body_medium()).color(p.text))
-                .child(text(desc).font(font_meta()).color(p.text_muted)),
+                .child(text(title).font(ty.body_medium).color(p.text))
+                .child(text(desc).font(ty.meta).color(p.text_muted)),
         )
         .child(control)
 }
 
-fn shortcut_row(keys: &'static str, desc: &'static str, p: Palette) -> El {
+fn shortcut_row(keys: &'static str, desc: &'static str, p: Palette, ty: TypeScale) -> El {
     row()
         .w_full()
         .px(14.0)
         .py(9.0)
         .center_y()
         .justify_between()
-        .child(text(desc).font(font_body_medium()).color(p.text_secondary))
-        .child(keycap(keys, p))
+        .child(text(desc).font(ty.body_medium).color(p.text_secondary))
+        .child(keycap(keys, p, ty))
 }
 
 pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
+    let ty = TypeScale::for_font(s.store.font);
     let left_pad = if leading_inset > 0.0 {
         leading_inset + 14.0
     } else {
@@ -134,18 +136,18 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                         })
                         .press_scale(0.97)
                         .on_press(|s: &mut InboxState| s.show_settings = false)
-                        .child(text("← Back").font(font_label()).color(p.header_muted)),
+                        .child(text("← Back").font(ty.label).color(p.header_muted)),
                 ),
         )
         .child(
             row()
                 .grow(1.0)
                 .center()
-                .child(text("Settings").font(font_title()).color(p.header_text)),
+                .child(text("Settings").font(ty.title).color(p.header_text)),
         )
         .child(el().w(side_w).h(1.0));
 
-    // Appearance (3 tactile themes)
+    // Appearance (Theme + Font)
     let theme_picker = seg_group(
         row()
             .child(seg_option(
@@ -153,6 +155,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Charcoal",
                 s.theme == ThemePreset::Charcoal,
                 p,
+                ty,
                 |s| crate::ui::set_theme(s, ThemePreset::Charcoal),
             ))
             .child(seg_option(
@@ -160,6 +163,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Stone",
                 s.theme == ThemePreset::Stone,
                 p,
+                ty,
                 |s| crate::ui::set_theme(s, ThemePreset::Stone),
             ))
             .child(seg_option(
@@ -167,18 +171,59 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Matte Clay",
                 s.theme == ThemePreset::MatteClay,
                 p,
+                ty,
                 |s| crate::ui::set_theme(s, ThemePreset::MatteClay),
             )),
         p,
     );
 
+    let font_picker = seg_group(
+        row()
+            .child(seg_option(
+                "set-font-sfmono",
+                "SF Mono",
+                s.store.font == FontPreset::SfMono,
+                p,
+                ty,
+                |s| crate::ui::set_font(s, FontPreset::SfMono),
+            ))
+            .child(seg_option(
+                "set-font-geist",
+                "Geist",
+                s.store.font == FontPreset::Geist,
+                p,
+                ty,
+                |s| crate::ui::set_font(s, FontPreset::Geist),
+            ))
+            .child(seg_option(
+                "set-font-geistmono",
+                "Geist Mono",
+                s.store.font == FontPreset::GeistMono,
+                p,
+                ty,
+                |s| crate::ui::set_font(s, FontPreset::GeistMono),
+            )),
+        p,
+    );
+
     let appearance_card = style_card(
-        col().w_full().child(setting_row(
-            "Theme",
-            "Anodized matte surface finish",
-            theme_picker,
-            p,
-        )),
+        col()
+            .w_full()
+            .child(setting_row(
+                "Theme",
+                "Anodized matte surface finish",
+                theme_picker,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Font",
+                "Switch live between SF Mono, Geist, and Geist Mono",
+                font_picker,
+                p,
+                ty,
+            )),
         p,
     );
 
@@ -190,6 +235,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Bottom",
                 s.hud_position == HudPosition::Bottom,
                 p,
+                ty,
                 |s| crate::ui::set_hud_position(s, HudPosition::Bottom),
             ))
             .child(seg_option(
@@ -197,6 +243,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Top",
                 s.hud_position == HudPosition::TopNotch,
                 p,
+                ty,
                 |s| crate::ui::set_hud_position(s, HudPosition::TopNotch),
             )),
         p,
@@ -209,6 +256,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Standard",
                 s.store.hud_density == HudDensity::Standard,
                 p,
+                ty,
                 |s| crate::ui::set_hud_density(s, HudDensity::Standard),
             ))
             .child(seg_option(
@@ -216,6 +264,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Compact",
                 s.store.hud_density == HudDensity::Compact,
                 p,
+                ty,
                 |s| crate::ui::set_hud_density(s, HudDensity::Compact),
             )),
         p,
@@ -228,6 +277,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "5s",
                 s.store.auto_hide_secs == 5,
                 p,
+                ty,
                 |s| crate::ui::set_auto_hide_secs(s, 5),
             ))
             .child(seg_option(
@@ -235,6 +285,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "10s",
                 s.store.auto_hide_secs == 10,
                 p,
+                ty,
                 |s| crate::ui::set_auto_hide_secs(s, 10),
             ))
             .child(seg_option(
@@ -242,6 +293,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Stay",
                 s.store.auto_hide_secs == 0,
                 p,
+                ty,
                 |s| crate::ui::set_auto_hide_secs(s, 0),
             )),
         p,
@@ -259,7 +311,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
         .on_press(|s: &mut InboxState| crate::ui::toggle_auto_copy(s))
         .child(
             text(if auto_copy_on { "On" } else { "Off" })
-                .font(font_label())
+                .font(ty.label)
                 .color(if auto_copy_on { p.primary_text } else { p.text_secondary }),
         );
     let copy_toggle = if auto_copy_on {
@@ -276,6 +328,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Where the post-capture and quick-note bar appears",
                 pos_picker,
                 p,
+                ty,
             ))
             .child(h_seam(p))
             .child(setting_row(
@@ -283,6 +336,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Full action bar or a condensed single-line pill after capture",
                 density_picker,
                 p,
+                ty,
             ))
             .child(h_seam(p))
             .child(setting_row(
@@ -290,6 +344,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "How long the HUD stays visible after a capture",
                 delay_picker,
                 p,
+                ty,
             ))
             .child(h_seam(p))
             .child(setting_row(
@@ -297,6 +352,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 "Place each captured region straight onto your clipboard",
                 copy_toggle,
                 p,
+                ty,
             )),
         p,
     );
@@ -305,19 +361,19 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
     let shortcuts_card = style_card(
         col()
             .w_full()
-            .child(shortcut_row("⌥⇧S", "Capture screen region", p))
+            .child(shortcut_row("⌥⇧S", "Capture screen region", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("N", "Attach note to latest capture & add to To-Dos", p))
+            .child(shortcut_row("N", "Attach note to latest capture & add to To-Dos", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("T", "Add latest capture to To-Dos", p))
+            .child(shortcut_row("T", "Add latest capture to To-Dos", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("A", "Annotate or blur latest capture", p))
+            .child(shortcut_row("A", "Annotate or blur latest capture", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("⌥⇧N", "Quick note", p))
+            .child(shortcut_row("⌥⇧N", "Quick note", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("⌥⇧T", "Toggle inbox window", p))
+            .child(shortcut_row("⌥⇧T", "Toggle inbox window", p, ty))
             .child(h_seam(p))
-            .child(shortcut_row("⌘,", "Settings", p)),
+            .child(shortcut_row("⌘,", "Settings", p, ty)),
         p,
     );
 
@@ -342,8 +398,8 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                             .h_fit()
                             .justify_center()
                             .gap(2.0)
-                            .child(text("Local folder").font(font_body_medium()).color(p.text))
-                            .child(text(dir_str).font(font_mono()).color(p.text_muted).truncate()),
+                            .child(text("Local folder").font(ty.body_medium).color(p.text))
+                            .child(text(dir_str).font(ty.mono).color(p.text_muted).truncate()),
                     )
                     .child(style_tactile_btn(
                         row()
@@ -360,7 +416,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                                 } else {
                                     "Clear done".into()
                                 })
-                                .font(font_label())
+                                .font(ty.label)
                                 .color(p.text),
                             ),
                         p,
@@ -381,10 +437,11 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                         .on_press(|s: &mut InboxState, tx: &mut Tx| {
                             crate::ui::copy_mcp_config(s, tx)
                         })
-                        .child(text("Copy JSON").font(font_label()).color(p.text)),
+                        .child(text("Copy JSON").font(ty.label).color(p.text)),
                     p,
                 ),
                 p,
+                ty,
             )),
         p,
     );
@@ -399,28 +456,28 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(section_label("Appearance", s.theme, p))
+                .child(section_label("Appearance", s.theme, p, ty))
                 .child(appearance_card),
         )
         .child(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(section_label("HUD & Capture", s.theme, p))
+                .child(section_label("HUD & Capture", s.theme, p, ty))
                 .child(hud_card),
         )
         .child(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(section_label("Shortcuts", s.theme, p))
+                .child(section_label("Shortcuts", s.theme, p, ty))
                 .child(shortcuts_card),
         )
         .child(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(section_label("Storage & Integrations", s.theme, p))
+                .child(section_label("Storage & Integrations", s.theme, p, ty))
                 .child(storage_card),
         );
 
@@ -454,7 +511,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                 .center_y()
                 .justify_between()
                 .fill(p.panel_top)
-                .child(text(msg.clone()).font(font_small()).color(p.text_secondary).truncate())
+                .child(text(msg.clone()).font(ty.small).color(p.text_secondary).truncate())
                 .child(
                     row()
                         .key("dismiss-settings-banner")
@@ -464,7 +521,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
                         .radius(4.0)
                         .hover(p.surface)
                         .on_press(|s: &mut InboxState| s.banner = None)
-                        .child(text("×").font(font_label()).color(p.text_muted)),
+                        .child(text("×").font(ty.label).color(p.text_muted)),
                 ),
         );
     }

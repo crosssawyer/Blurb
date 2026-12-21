@@ -8,8 +8,8 @@ use rune::{
 use crate::store::{Annotation, ToolKind};
 use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, button_contact_shadow, font_body,
-    font_label, grain_overlay, h_seam, inset_recess, inset_top_light, style_primary_btn,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow,
+    grain_overlay, h_seam, inset_recess, inset_top_light, style_primary_btn,
 };
 
 pub struct AnnotateSession {
@@ -98,7 +98,7 @@ fn draw_annotations_shape(
     shape
 }
 
-fn tool_button(tool: ToolKind, active: bool, p: Palette) -> El {
+fn tool_button(tool: ToolKind, active: bool, p: Palette, ty: TypeScale) -> El {
     let label = tool_label(tool);
     let mut b = row()
         .key(tool.as_str())
@@ -128,13 +128,14 @@ fn tool_button(tool: ToolKind, active: bool, p: Palette) -> El {
     }
     b.child(
         text(label)
-            .font(font_label())
+            .font(ty.label)
             .color(if active { p.text } else { p.text_secondary }),
     )
 }
 
 pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
+    let ty = TypeScale::for_font(s.store.font);
     let Some(ann) = &s.annotating else {
         return el();
     };
@@ -148,10 +149,10 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
         .continuous_corners()
         .fill(p.well)
         .box_shadow(inset_recess(p))
-        .child(tool_button(ToolKind::Arrow, ann.tool == ToolKind::Arrow, p))
-        .child(tool_button(ToolKind::Rect, ann.tool == ToolKind::Rect, p))
-        .child(tool_button(ToolKind::Blur, ann.tool == ToolKind::Blur, p))
-        .child(tool_button(ToolKind::Highlight, ann.tool == ToolKind::Highlight, p));
+        .child(tool_button(ToolKind::Arrow, ann.tool == ToolKind::Arrow, p, ty))
+        .child(tool_button(ToolKind::Rect, ann.tool == ToolKind::Rect, p, ty))
+        .child(tool_button(ToolKind::Blur, ann.tool == ToolKind::Blur, p, ty))
+        .child(tool_button(ToolKind::Highlight, ann.tool == ToolKind::Highlight, p, ty));
 
     let hdr_hover = if s.theme == ThemePreset::MatteClay {
         Color::WHITE.alpha(0.14)
@@ -183,7 +184,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                         .continuous_corners()
                         .hover(hdr_hover)
                         .on_press(|s: &mut InboxState| s.annotating = None)
-                        .child(text("← Back").font(font_label()).color(p.header_muted)),
+                        .child(text("← Back").font(ty.label).color(p.header_muted)),
                 ),
         )
         .child(row().grow(1.0).center().child(tool_strip))
@@ -208,7 +209,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                                 a.annotations.pop();
                             }
                         })
-                        .child(text("Undo").font(font_label()).color(p.header_muted)),
+                        .child(text("Undo").font(ty.label).color(p.header_muted)),
                 )
                 .child(
                     row()
@@ -225,7 +226,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                                 a.annotations.clear();
                             }
                         })
-                        .child(text("Clear").font(font_label()).color(p.header_muted)),
+                        .child(text("Clear").font(ty.label).color(p.header_muted)),
                 ),
         );
 
@@ -286,7 +287,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                 .child(draw_layer.absolute(0.0, 0.0)),
         );
 
-    let note_input = text_input(&ann.note, font_body())
+    let note_input = text_input(&ann.note, ty.body)
         .key("ann-note-input")
         .label("Note")
         .single_line()
@@ -363,7 +364,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                     }
                 })
                 .child(todo_check)
-                .child(text("To-Do").font(font_label()).color(p.text_secondary)),
+                .child(text("To-Do").font(ty.label).color(p.text_secondary)),
         )
         .child(style_primary_btn(
             row()
@@ -376,7 +377,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                 .on_press(|s: &mut InboxState, tx: &mut Tx| {
                     crate::ui::save_annotations_and_copy(s, tx);
                 })
-                .child(text("Save & Copy").font(font_label()).color(p.primary_text)),
+                .child(text("Save & Copy").font(ty.label).color(p.primary_text)),
             p,
         ));
 

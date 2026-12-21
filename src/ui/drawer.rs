@@ -7,9 +7,9 @@ use rune::{
 use crate::store::CaptureItem;
 use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, button_contact_shadow, font_body,
-    font_body_medium, font_label, font_meta, font_small, font_title, grain_overlay, h_seam,
-    inset_recess, inset_top_light, style_card, style_primary_btn, style_tactile_btn,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow,
+    grain_overlay, h_seam, inset_recess, inset_top_light, style_card, style_primary_btn,
+    style_tactile_btn,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,9 +48,9 @@ impl FilterTab {
     }
 }
 
-fn filter_bar(active: FilterTab, p: Palette) -> El {
+fn filter_bar(active: FilterTab, p: Palette, ty: TypeScale) -> El {
     let active_idx = active.index();
-    let mut bg_row = row().key("filter-bg").absolute(3.0, 3.0).size(234.0, 25.0);
+    let mut bg_row = row().key("filter-bg").absolute(3.0, 3.0).size(246.0, 25.0);
     for (idx, _) in FilterTab::ALL.iter().enumerate() {
         let mut slot = el().key(format!("filter-slot-{idx}")).grow(1.0).h_full();
         if idx == active_idx {
@@ -72,7 +72,7 @@ fn filter_bar(active: FilterTab, p: Palette) -> El {
         bg_row = bg_row.child(slot);
     }
 
-    let mut label_row = row().key("filter-labels").absolute(3.0, 3.0).size(234.0, 25.0);
+    let mut label_row = row().key("filter-labels").absolute(3.0, 3.0).size(246.0, 25.0);
     for (idx, tab) in FilterTab::ALL.iter().enumerate() {
         let is_on = idx == active_idx;
         let tab_val = *tab;
@@ -87,14 +87,14 @@ fn filter_bar(active: FilterTab, p: Palette) -> El {
                 .on_press(move |s: &mut InboxState| s.filter = tab_val)
                 .child(
                     text(tab.label())
-                        .font(font_label())
+                        .font(ty.label)
                         .color(if is_on { p.text } else { p.text_secondary }),
                 ),
         );
     }
 
     el().key("filter-track")
-        .size(240.0, 31.0)
+        .size(252.0, 31.0)
         .radius(7.5)
         .continuous_corners()
         .clip_rounded(7.5)
@@ -104,7 +104,7 @@ fn filter_bar(active: FilterTab, p: Palette) -> El {
         .child(label_row)
 }
 
-fn tag_chip(tag: &str, p: Palette) -> El {
+fn tag_chip(tag: &str, p: Palette, ty: TypeScale) -> El {
     row()
         .h(18.0)
         .px(6.0)
@@ -115,12 +115,12 @@ fn tag_chip(tag: &str, p: Palette) -> El {
         .border(1.0, p.border)
         .child(
             text(format!("#{tag}"))
-                .font(font_small())
+                .font(ty.small)
                 .color(p.text_secondary),
         )
 }
 
-fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
+fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El {
     let id = item.id;
     let is_todo = item.is_todo;
     let done = item.done;
@@ -163,11 +163,11 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
 
     let mut meta_row = row().gap(6.0).center_y().child(
         text(meta_text)
-            .font(font_meta())
+            .font(ty.meta)
             .color(p.text_muted),
     );
     for tag in item.tags.iter().take(4) {
-        meta_row = meta_row.child(tag_chip(tag, p));
+        meta_row = meta_row.child(tag_chip(tag, p, ty));
     }
 
     let mut body_col = col()
@@ -179,7 +179,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
         .gap(3.0)
         .child(
             text(item.display_title())
-                .font(font_body_medium())
+                .font(ty.body_medium)
                 .wrap()
                 .w_full()
                 .color(if done { p.text_muted } else { p.text }),
@@ -191,7 +191,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
     {
         body_col = body_col.child(
             text(agent_note.clone())
-                .font(font_meta())
+                .font(ty.meta)
                 .color(p.text_secondary)
                 .wrap()
                 .w_full(),
@@ -226,7 +226,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
         } else {
             thumb_box
                 .center()
-                .child(text("PNG").font(font_small()).color(p.text_muted))
+                .child(text("PNG").font(ty.small).color(p.text_muted))
         };
         row_el = row_el.child(thumb_el);
     }
@@ -247,7 +247,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
                     .on_press(move |s: &mut InboxState| {
                         crate::ui::promote_item_in_inbox(s, id);
                     })
-                    .child(text("+ To-Do").font(font_small()).color(p.text)),
+                    .child(text("+ To-Do").font(ty.small).color(p.text)),
                 p,
             ),
         );
@@ -267,7 +267,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
                     .on_press(move |s: &mut InboxState, tx: &mut Tx| {
                         crate::ui::copy_item_image(s, id, tx);
                     })
-                    .child(text("Copy").font(font_small()).color(p.text_secondary)),
+                    .child(text("Copy").font(ty.small).color(p.text_secondary)),
             )
             .child(
                 row()
@@ -282,7 +282,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
                     .on_press(move |s: &mut InboxState| {
                         crate::ui::begin_annotate_in_inbox(s, id);
                     })
-                    .child(text("Edit").font(font_small()).color(p.text_secondary)),
+                    .child(text("Edit").font(ty.small).color(p.text_secondary)),
             );
     }
     actions = actions.child(
@@ -305,20 +305,21 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette) -> El {
 
 pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
+    let ty = TypeScale::for_font(s.store.font);
     let open = s.store.open_count();
 
     // True symmetric 3-column header so "Blurb" is optically dead-center in the window.
-    let side_w = (leading_inset + 62.0).max(132.0);
+    let side_w = (leading_inset + 70.0).max(142.0);
 
     let mut title_center = row()
         .grow(1.0)
         .center()
         .gap(6.0)
-        .child(text("Blurb").font(font_title()).color(p.header_text));
+        .child(text("Blurb").font(ty.title).color(p.header_text));
     if open > 0 {
         title_center = title_center.child(
             text(format!("· {open} open"))
-                .font(font_meta())
+                .font(ty.meta)
                 .color(p.header_muted),
         );
     }
@@ -340,7 +341,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .on_press(|s: &mut InboxState| {
             s.show_settings = true;
         })
-        .child(text("Settings").font(font_label()).color(p.header_muted));
+        .child(text("Settings").font(ty.label).color(p.header_muted));
 
     let snap_btn = style_primary_btn(
         row()
@@ -353,7 +354,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .on_press(|s: &mut InboxState| {
                 crate::ui::trigger_screen_capture(&s.handles);
             })
-            .child(text("Snap").font(font_label()).color(p.primary_text)),
+            .child(text("Snap").font(ty.label).color(p.primary_text)),
         p,
     );
 
@@ -377,7 +378,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
                 .child(snap_btn),
         );
 
-    let quick_input = text_input(&s.quick_add, font_body())
+    let quick_input = text_input(&s.quick_add, ty.body)
         .key("inbox-quick-add")
         .label("Add a to-do")
         .single_line()
@@ -442,15 +443,15 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .py(56.0)
             .center()
             .gap(4.0)
-            .child(text(title).font(font_body_medium()).color(empty_fg))
-            .child(text(sub).font(font_meta()).color(empty_muted))
+            .child(text(title).font(ty.body_medium).color(empty_fg))
+            .child(text(sub).font(ty.meta).color(empty_muted))
     } else {
         let mut group = style_card(col().key("inbox-list").w_full(), p);
         for (idx, item) in filtered.iter().enumerate() {
             if idx > 0 {
                 group = group.child(h_seam(p));
             }
-            group = group.child(item_row(s, item, p));
+            group = group.child(item_row(s, item, p, ty));
         }
         group
     };
@@ -479,7 +480,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
                 .gap(13.0)
                 .items_center()
                 .child(add_bar)
-                .child(filter_bar(s.filter, p))
+                .child(filter_bar(s.filter, p, ty))
                 .child(
                     col()
                         .w_full()
@@ -500,7 +501,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
                 .center_y()
                 .justify_between()
                 .fill(p.panel_top)
-                .child(text(msg.clone()).font(font_small()).color(p.text_secondary).truncate())
+                .child(text(msg.clone()).font(ty.small).color(p.text_secondary).truncate())
                 .child(
                     row()
                         .key("dismiss-banner")
@@ -510,7 +511,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
                         .radius(4.0)
                         .hover(p.surface)
                         .on_press(|s: &mut InboxState| s.banner = None)
-                        .child(text("×").font(font_label()).color(p.text_muted)),
+                        .child(text("×").font(ty.label).color(p.text_muted)),
                 ),
         );
     }

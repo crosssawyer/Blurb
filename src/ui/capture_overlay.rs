@@ -7,7 +7,9 @@ use rune::{
 };
 
 use crate::ui::SharedHandles;
-use crate::ui::theme::{R_CTRL, R_FRAME, SPRING_SNAPPY, ThemePreset, font_label, font_mono};
+use crate::ui::theme::{
+    R_CTRL, R_FRAME, SPRING_SNAPPY, ThemePreset, font_label_default, font_mono_default,
+};
 
 pub struct CaptureOverlayState {
     /// Optional synthetic backdrop used only in headless `--scene capture` previews.
@@ -153,7 +155,7 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
                 .radius(R_CTRL)
                 .fill(p.panel_translucent)
                 .border(1.0, p.border_strong)
-                .child(text(format!("{px_w} × {px_h}")).font(font_mono()).color(p.text)),
+                .child(text(format!("{px_w} × {px_h}")).font(font_mono_default()).color(p.text)),
         );
     } else {
         root = root.child(
@@ -179,7 +181,7 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
                 .motion(SPRING_SNAPPY)
                 .child(
                     text("Drag to capture  ·  Esc to cancel")
-                        .font(font_label())
+                        .font(font_label_default())
                         .color(p.text_secondary),
                 ),
         );

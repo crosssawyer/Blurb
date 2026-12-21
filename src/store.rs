@@ -286,12 +286,47 @@ impl HudDensity {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontPreset {
+    #[default]
+    SfMono,
+    Geist,
+    GeistMono,
+}
+
+impl FontPreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SfMono => "sf_mono",
+            Self::Geist => "geist",
+            Self::GeistMono => "geist_mono",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "geist" | "sans" => Self::Geist,
+            "geist_mono" | "geist-mono" => Self::GeistMono,
+            _ => Self::SfMono,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SfMono => "SF Mono",
+            Self::Geist => "Geist",
+            Self::GeistMono => "Geist Mono",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StoreData {
     pub next_id: u64,
     pub hud_position: HudPosition,
     pub hud_density: HudDensity,
     pub theme: String,
+    pub font: FontPreset,
     pub auto_hide_secs: u64,
     pub auto_copy: bool,
     pub items: Vec<CaptureItem>,
@@ -304,6 +339,7 @@ impl Default for StoreData {
             hud_position: HudPosition::Bottom,
             hud_density: HudDensity::Standard,
             theme: "charcoal".into(),
+            font: FontPreset::SfMono,
             auto_hide_secs: 5,
             auto_copy: true,
             items: Vec::new(),
@@ -365,6 +401,7 @@ impl StoreData {
             ("hud_position".into(), Value::String(self.hud_position.as_str().into())),
             ("hud_density".into(), Value::String(self.hud_density.as_str().into())),
             ("theme".into(), Value::String(self.theme.clone())),
+            ("font".into(), Value::String(self.font.as_str().into())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
             ("auto_copy".into(), Value::Bool(self.auto_copy)),
             (
@@ -398,8 +435,12 @@ impl StoreData {
             .unwrap_or_default();
         let theme = get("theme")
             .and_then(Value::as_str)
-            .unwrap_or("raptor")
+            .unwrap_or("charcoal")
             .to_owned();
+        let font = get("font")
+            .and_then(Value::as_str)
+            .map(FontPreset::from_str)
+            .unwrap_or_default();
         let auto_hide_secs = match get("auto_hide_secs").and_then(Value::as_u64) {
             Some(0) => 0,
             Some(v) => v.clamp(3, 30),
@@ -411,6 +452,7 @@ impl StoreData {
             hud_position,
             hud_density,
             theme,
+            font,
             auto_hide_secs,
             auto_copy,
             items,

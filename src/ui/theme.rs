@@ -7,17 +7,17 @@
 
 use std::sync::OnceLock;
 
-use rune::{Color, El, Pixels, Shadow, Spring, SurfaceFit, TextStyle, color::hex, el, row, text};
+use rune::{Color, El, Family, Pixels, Shadow, Spring, SurfaceFit, TextStyle, color::hex, el, row, text};
 
-static INTER_VARIABLE: &[u8] =
-    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/InterVariable.ttf");
-static IBM_PLEX_MONO_REG: &[u8] =
-    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf");
-static IBM_PLEX_MONO_MED: &[u8] =
-    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf");
+use crate::store::FontPreset;
 
-pub const FONTS: &[&[u8]] = &[INTER_VARIABLE, IBM_PLEX_MONO_REG, IBM_PLEX_MONO_MED];
-pub const FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
+static GEIST_VARIABLE: &[u8] =
+    include_bytes!("../../vendor/rune/www/public/fonts/geist.ttf");
+static GEIST_MONO_VARIABLE: &[u8] =
+    include_bytes!("../../vendor/rune/www/public/fonts/geist-mono.ttf");
+
+pub const FONTS: &[&[u8]] = &[GEIST_VARIABLE, GEIST_MONO_VARIABLE];
+pub const FAMILIES: (&str, &str) = ("Geist", "Geist Mono");
 
 /// Snappy, quiet springs.
 pub const SPRING_NOTCH: Spring = Spring::new(0.30, 0.22);
@@ -229,32 +229,58 @@ fn h(code: &str) -> Color {
     hex(code).unwrap_or(Color::WHITE)
 }
 
-pub fn font_title() -> TextStyle {
-    TextStyle::new(13.5, 600.0)
+/// Resolved typography scale for the active `FontPreset`.
+///
+/// Monospace presets (`SF Mono`, `Geist Mono`) step down slightly in point size
+/// so labels, buttons, and rows stay optically balanced without cramping.
+#[derive(Clone, Copy, Debug)]
+pub struct TypeScale {
+    pub title: TextStyle,
+    pub body: TextStyle,
+    pub body_medium: TextStyle,
+    pub label: TextStyle,
+    pub meta: TextStyle,
+    pub small: TextStyle,
+    pub mono: TextStyle,
 }
 
-pub fn font_body() -> TextStyle {
-    TextStyle::new(13.0, 450.0)
+impl TypeScale {
+    pub fn for_font(preset: FontPreset) -> Self {
+        let (fam, is_mono, mono_fam) = match preset {
+            FontPreset::SfMono => (Family::SystemMono, true, Family::SystemMono),
+            FontPreset::Geist => (Family::Sans, false, Family::Mono),
+            FontPreset::GeistMono => (Family::Mono, true, Family::Mono),
+        };
+        if is_mono {
+            Self {
+                title: TextStyle::new(12.5, 600.0).family(fam).tracking(-0.2),
+                body: TextStyle::new(12.0, 450.0).family(fam).tracking(-0.1),
+                body_medium: TextStyle::new(12.0, 540.0).family(fam).tracking(-0.15),
+                label: TextStyle::new(11.5, 520.0).family(fam).tracking(-0.1),
+                meta: TextStyle::new(10.5, 440.0).family(fam),
+                small: TextStyle::new(10.5, 520.0).family(fam),
+                mono: TextStyle::new(10.5, 480.0).family(mono_fam).features("'tnum' 1"),
+            }
+        } else {
+            Self {
+                title: TextStyle::new(13.5, 600.0).family(fam).tracking(-0.2),
+                body: TextStyle::new(13.0, 450.0).family(fam),
+                body_medium: TextStyle::new(13.0, 520.0).family(fam),
+                label: TextStyle::new(12.0, 520.0).family(fam),
+                meta: TextStyle::new(11.5, 440.0).family(fam),
+                small: TextStyle::new(11.0, 520.0).family(fam),
+                mono: TextStyle::new(11.0, 480.0).family(mono_fam).features("'tnum' 1"),
+            }
+        }
+    }
 }
 
-pub fn font_body_medium() -> TextStyle {
-    TextStyle::new(13.0, 520.0)
+pub fn font_label_default() -> TextStyle {
+    TypeScale::for_font(FontPreset::SfMono).label
 }
 
-pub fn font_label() -> TextStyle {
-    TextStyle::new(12.0, 520.0)
-}
-
-pub fn font_meta() -> TextStyle {
-    TextStyle::new(11.5, 440.0)
-}
-
-pub fn font_small() -> TextStyle {
-    TextStyle::new(11.0, 520.0)
-}
-
-pub fn font_mono() -> TextStyle {
-    TextStyle::new(11.0, 480.0).mono().features("'tnum' 1")
+pub fn font_mono_default() -> TextStyle {
+    TypeScale::for_font(FontPreset::SfMono).mono
 }
 
 /// Crisp 1:1 bead-blasted anodized matte micro-grain texture (cached once per polarity).
@@ -400,7 +426,7 @@ pub fn style_card(e: El, p: Palette) -> El {
 }
 
 /// Subtle keyboard keycap used sparingly in Settings shortcuts.
-pub fn keycap(label: &str, p: Palette) -> El {
+pub fn keycap(label: &str, p: Palette, ty: TypeScale) -> El {
     row()
         .h(20.0)
         .px(6.0)
@@ -409,7 +435,7 @@ pub fn keycap(label: &str, p: Palette) -> El {
         .continuous_corners()
         .fill(p.well)
         .border(1.0, p.border)
-        .child(text(label).font(font_mono()).color(p.text_secondary))
+        .child(text(label).font(ty.mono).color(p.text_secondary))
 }
 
 pub fn v_seam(p: Palette, h: f32) -> El {
