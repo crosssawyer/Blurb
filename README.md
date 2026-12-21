@@ -1,12 +1,12 @@
-# Blurb `v0.1.0`
+# Blurb `v0.2.0`
 
 A fast, tactile native macOS screenshot, privacy-redaction, quick-note, and AI-agent-native to-do HUD built in Rust with Anomaly's **Rune** GPU UI framework (`#![forbid(unsafe_code)]`).
 
 ## Install on macOS
 
-1. Download **`Blurb-v0.1.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases).
+1. Download **`Blurb-v0.2.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
-3. **First launch (macOS Gatekeeper):** Because v0.1.0 is ad-hoc signed rather than notarized with a paid Apple Developer ID certificate, macOS flags downloaded apps on first open:
+3. **First launch (macOS Gatekeeper):** Because v0.2.0 is ad-hoc signed rather than notarized with a paid Apple Developer ID certificate, macOS flags downloaded apps on first open:
    - Open **Blurb** once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** (only needed once).
    - *Or* run `xattr -dr com.apple.quarantine /Applications/Blurb.app` in Terminal.
 4. On your first screenshot, macOS will ask for **Screen Recording** permission for **Blurb** (and **Accessibility** if needed for global shortcuts).
@@ -34,7 +34,7 @@ cd Blurb
 ./scripts/package-dmg.sh
 ```
 
-That compiles `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and creates `dist/Blurb-v0.1.0-macos-arm64.dmg`. *(Pass `SIGN_IDENTITY="Developer ID Application: ..."` to sign with an Apple Developer certificate.)*
+That compiles `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and creates `dist/Blurb-v0.2.0-macos-arm64.dmg`. *(Pass `SIGN_IDENTITY="Developer ID Application: ..."` to sign with an Apple Developer certificate.)*
 
 ## Default Shortcuts *(all customizable in Settings → Shortcuts)*
 
