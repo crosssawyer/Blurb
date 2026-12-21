@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, row, spacer, text};
 
-use crate::store::{HudPosition, data_dir};
+use crate::store::{HudDensity, HudPosition, data_dir};
 use crate::ui::InboxState;
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, font_body_medium, font_label, font_meta,
@@ -163,6 +163,27 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             |s| crate::ui::set_hud_position(s, HudPosition::TopNotch),
         ));
 
+    let density_picker = row()
+        .padding(2.0)
+        .gap(2.0)
+        .radius(R_CTRL)
+        .fill(p.well)
+        .border(1.0, p.border)
+        .child(seg_option(
+            "set-hud-standard",
+            "Standard",
+            s.store.hud_density == HudDensity::Standard,
+            p,
+            |s| crate::ui::set_hud_density(s, HudDensity::Standard),
+        ))
+        .child(seg_option(
+            "set-hud-compact",
+            "Compact",
+            s.store.hud_density == HudDensity::Compact,
+            p,
+            |s| crate::ui::set_hud_density(s, HudDensity::Compact),
+        ));
+
     let delay_picker = row()
         .padding(2.0)
         .gap(2.0)
@@ -220,6 +241,13 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             "HUD position",
             "Where the post-capture and quick-note bar appears",
             pos_picker,
+            p,
+        ))
+        .child(h_seam(p))
+        .child(setting_row(
+            "Post-capture style",
+            "Full action bar or a condensed single-line pill after capture",
+            density_picker,
             p,
         ))
         .child(h_seam(p))

@@ -25,8 +25,8 @@ use crate::capture::{
     png_dimensions, synthetic_demo_screen,
 };
 use crate::store::{
-    Annotation, CaptureItem, HudPosition, IpcCommand, StoreData, ToolKind, alloc_media_paths,
-    ensure_dirs, load_store, save_store, spawn_ipc_listener,
+    Annotation, CaptureItem, HudDensity, HudPosition, IpcCommand, StoreData, ToolKind,
+    alloc_media_paths, ensure_dirs, load_store, save_store, spawn_ipc_listener,
 };
 use crate::ui::annotate::{AnnotateSession, annotate_view};
 use crate::ui::capture_overlay::{
@@ -184,6 +184,15 @@ pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
 
 pub fn toggle_hud_position(s: &mut InboxState) {
     set_hud_position(s, s.hud_position.toggle());
+}
+
+pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
+    s.store.hud_density = next;
+    let _ = save_store(&s.store);
+    s.banner = Some(format!("Post-capture HUD set to {}", next.label()));
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.density = next);
+    }
 }
 
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
@@ -645,7 +654,7 @@ fn render_notch_preview(ns: &NotchState) -> El {
     use crate::ui::theme::*;
 
     let p = ns.theme.palette();
-    let (w, h) = notch_dimensions(&ns.mode, ns.open_todos);
+    let (w, h) = notch_dimensions(&ns.mode, ns.density);
 
     let thumb = |tw: f32, th: f32| {
         let base = el()
@@ -691,6 +700,28 @@ fn render_notch_preview(ns: &NotchState) -> El {
                 row().grow(1.0).h_full().px(12.0).center().radius(R_CTRL)
                     .child(text("Inbox").font(font_label()).color(p.text)),
             ),
+        NotchMode::Captured if ns.density == HudDensity::Compact => row()
+            .w_full()
+            .h_full()
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .child(thumb(30.0, 22.0))
+            .child(text("Copied").font(font_body_medium()).color(p.text))
+            .child(spacer())
+            .child(
+                row().size(22.0, 22.0).center().radius(4.0).fill(p.accent)
+                    .child(text("N").font(font_small()).color(Color::WHITE)),
+            )
+            .child(
+                row().size(22.0, 22.0).center().radius(4.0).fill(p.surface).border(1.0, p.border)
+                    .child(text("T").font(font_small()).color(p.text)),
+            )
+            .child(
+                row().size(22.0, 22.0).center().radius(4.0).fill(p.surface).border(1.0, p.border)
+                    .child(text("A").font(font_small()).color(p.text)),
+            )
+            .child(text("×").font(font_label()).color(p.text_muted)),
         NotchMode::Captured => row()
             .w_full()
             .h_full()
@@ -890,6 +921,7 @@ fn populate_demo_data(s: &mut InboxState) {
     s.store = StoreData {
         next_id: 5,
         hud_position: HudPosition::Bottom,
+        hud_density: HudDensity::Standard,
         theme: match s.theme {
             ThemePreset::Raptor => "raptor".into(),
             ThemePreset::Stainless => "stainless".into(),
@@ -963,13 +995,19 @@ fn populate_demo_data(s: &mut InboxState) {
     s.thumbs.insert(3, thumb_px);
 }
 
-fn setup_notch_scene(s: &mut InboxState, scene: PreviewScene, mode: NotchMode, theme: ThemePreset) {
+fn setup_notch_scene(
+    s: &mut InboxState,
+    scene: PreviewScene,
+    mode: NotchMode,
+    theme: ThemePreset,
+    density: HudDensity,
+) {
     let demo = synthetic_demo_screen(960, 600);
     let thumb = demo.thumbnail(160, 112);
     let px = Pixels::new();
     px.set(thumb.width, thumb.height, thumb.data);
 
-    let mut ns = NotchState::new(3, theme, HudPosition::Bottom, s.handles.clone());
+    let mut ns = NotchState::new(3, theme, HudPosition::Bottom, density, s.handles.clone());
     ns.mode = mode;
     ns.last_capture_id = Some(4);
     ns.last_capture_dims = (840, 520);
@@ -1072,20 +1110,22 @@ pub fn run_gui() {
                     populate_demo_data(s);
                     s.show_settings = true;
                 }),
-                ("notch-idle", |s| setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Raptor)),
-                ("notch-hover", |s| setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Raptor)),
-                ("notch-captured", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Raptor)),
-                ("notch-captured-stainless", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Stainless)),
-                ("notch-note", |s| setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Raptor)),
+                ("notch-idle", |s| setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Raptor, HudDensity::Standard)),
+                ("notch-hover", |s| setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Raptor, HudDensity::Standard)),
+                ("notch-captured", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Raptor, HudDensity::Standard)),
+                ("notch-captured-compact", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Raptor, HudDensity::Compact)),
+                ("notch-captured-stainless", |s| setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Stainless, HudDensity::Standard)),
+                ("notch-note", |s| setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Raptor, HudDensity::Standard)),
                 ("notch-agent", |s| {
                     setup_notch_scene(
                         s,
                         PreviewScene::NotchAgent,
                         NotchMode::Toast {
-                            message: "Triaged 3 rail captures & drafted exec summary".into(),
+                            message: "Triaged 3 captures".into(),
                             is_agent: true,
                         },
                         ThemePreset::Raptor,
+                        HudDensity::Standard,
                     )
                 }),
                 ("capture", |s| {
@@ -1155,6 +1195,7 @@ pub fn run_gui() {
         let initial_store = load_store();
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
+        let initial_density = initial_store.hud_density;
         let initial_theme = if initial_store.theme == "stainless" {
             ThemePreset::Stainless
         } else {
@@ -1176,7 +1217,13 @@ pub fn run_gui() {
                 .srgb_blend(true)
                 .poll(notch_poll)
                 .on_key(notch_on_key),
-            NotchState::new(initial_open, initial_theme, initial_pos, handles.clone()),
+            NotchState::new(
+                initial_open,
+                initial_theme,
+                initial_pos,
+                initial_density,
+                handles.clone(),
+            ),
         );
 
         let capture_handle = app.overlay(

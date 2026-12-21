@@ -256,10 +256,41 @@ impl HudPosition {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HudDensity {
+    #[default]
+    Standard,
+    Compact,
+}
+
+impl HudDensity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Compact => "compact",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "compact" | "minimal" => Self::Compact,
+            _ => Self::Standard,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::Compact => "Compact",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StoreData {
     pub next_id: u64,
     pub hud_position: HudPosition,
+    pub hud_density: HudDensity,
     pub theme: String,
     pub auto_hide_secs: u64,
     pub auto_copy: bool,
@@ -271,6 +302,7 @@ impl Default for StoreData {
         Self {
             next_id: 1,
             hud_position: HudPosition::Bottom,
+            hud_density: HudDensity::Standard,
             theme: "raptor".into(),
             auto_hide_secs: 8,
             auto_copy: true,
@@ -331,6 +363,7 @@ impl StoreData {
             ("version".into(), Value::Uint(1)),
             ("next_id".into(), Value::Uint(self.next_id.max(1))),
             ("hud_position".into(), Value::String(self.hud_position.as_str().into())),
+            ("hud_density".into(), Value::String(self.hud_density.as_str().into())),
             ("theme".into(), Value::String(self.theme.clone())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
             ("auto_copy".into(), Value::Bool(self.auto_copy)),
@@ -359,6 +392,10 @@ impl StoreData {
             .and_then(Value::as_str)
             .map(HudPosition::from_str)
             .unwrap_or_default();
+        let hud_density = get("hud_density")
+            .and_then(Value::as_str)
+            .map(HudDensity::from_str)
+            .unwrap_or_default();
         let theme = get("theme")
             .and_then(Value::as_str)
             .unwrap_or("raptor")
@@ -371,6 +408,7 @@ impl StoreData {
         Self {
             next_id,
             hud_position,
+            hud_density,
             theme,
             auto_hide_secs,
             auto_copy,

@@ -8,7 +8,7 @@ use rune::{
     el, row, spacer, text, text_input,
 };
 
-use crate::store::HudPosition;
+use crate::store::{HudDensity, HudPosition};
 use crate::ui::SharedHandles;
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, R_FRAME, SPRING_NOTCH, SPRING_SNAPPY, ThemePreset,
@@ -33,6 +33,7 @@ pub enum NotchMode {
 pub struct NotchState {
     pub theme: ThemePreset,
     pub position: HudPosition,
+    pub density: HudDensity,
     pub mode: NotchMode,
     pub hovered: bool,
     pub open_todos: usize,
@@ -50,11 +51,13 @@ impl NotchState {
         open_todos: usize,
         theme: ThemePreset,
         position: HudPosition,
+        density: HudDensity,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         Self {
             theme,
             position,
+            density,
             mode: NotchMode::Idle,
             hovered: false,
             open_todos,
@@ -232,11 +235,14 @@ fn thumb_frame(thumb: Option<&Pixels>, w: f32, h: f32, p: Palette) -> El {
     }
 }
 
-pub fn notch_dimensions(mode: &NotchMode, _open_todos: usize) -> (f32, f32) {
+pub fn notch_dimensions(mode: &NotchMode, density: HudDensity) -> (f32, f32) {
     match mode {
         NotchMode::Idle => (150.0, 32.0),
         NotchMode::Hover => (264.0, 38.0),
-        NotchMode::Captured => (468.0, 76.0),
+        NotchMode::Captured => match density {
+            HudDensity::Standard => (468.0, 76.0),
+            HudDensity::Compact => (246.0, 38.0),
+        },
         NotchMode::NoteComposer => (468.0, 128.0),
         NotchMode::Toast { .. } => (300.0, 38.0),
     }
@@ -244,7 +250,7 @@ pub fn notch_dimensions(mode: &NotchMode, _open_todos: usize) -> (f32, f32) {
 
 pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     let p = s.theme.palette();
-    let (w, h) = notch_dimensions(&s.mode, s.open_todos);
+    let (w, h) = notch_dimensions(&s.mode, s.density);
 
     let swap = Transition::opacity()
         .combined(Transition::scale(0.98))
@@ -281,6 +287,87 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .child(hover_segment("btn-inbox", "Inbox", p, |s, _| {
                 crate::ui::open_inbox(&s.handles);
             })),
+        NotchMode::Captured if s.density == HudDensity::Compact => row()
+            .key("mode-captured-compact")
+            .w_full()
+            .h_full()
+            .px(8.0)
+            .gap(8.0)
+            .center_y()
+            .transition(swap)
+            .child(thumb_frame(s.last_thumb.as_ref(), 30.0, 22.0, p))
+            .child(text("Copied").font(font_body_medium()).color(p.text))
+            .child(spacer())
+            .child(
+                row()
+                    .key("cap-c-note")
+                    .hit()
+                    .role("button")
+                    .label("Add Note")
+                    .size(22.0, 22.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(p.accent)
+                    .hover(p.accent.alpha(0.90))
+                    .press_scale(0.95)
+                    .on_press(|s: &mut NotchState| s.enter_note_composer(true))
+                    .child(text("N").font(font_small()).color(Color::WHITE)),
+            )
+            .child(
+                row()
+                    .key("cap-c-todo")
+                    .hit()
+                    .role("button")
+                    .label("Add to To-Dos")
+                    .size(22.0, 22.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(p.surface)
+                    .hover(p.surface_hover)
+                    .border(1.0, p.border)
+                    .press_scale(0.95)
+                    .on_press(|s: &mut NotchState| {
+                        if let Some(id) = s.last_capture_id {
+                            s.open_todos =
+                                crate::ui::promote_capture_to_todo(&s.handles, id);
+                            s.show_toast("Added to To-Dos", false, 1.8);
+                        }
+                    })
+                    .child(text("T").font(font_small()).color(p.text)),
+            )
+            .child(
+                row()
+                    .key("cap-c-annotate")
+                    .hit()
+                    .role("button")
+                    .label("Annotate")
+                    .size(22.0, 22.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(p.surface)
+                    .hover(p.surface_hover)
+                    .border(1.0, p.border)
+                    .press_scale(0.95)
+                    .on_press(|s: &mut NotchState| {
+                        if let Some(id) = s.last_capture_id {
+                            crate::ui::open_annotate_for_id(&s.handles, id);
+                            s.collapse_to_idle();
+                        }
+                    })
+                    .child(text("A").font(font_small()).color(p.text)),
+            )
+            .child(
+                row()
+                    .key("cap-c-dismiss")
+                    .hit()
+                    .role("button")
+                    .size(20.0, 22.0)
+                    .center()
+                    .radius(4.0)
+                    .hover(p.surface_hover)
+                    .on_press(|s: &mut NotchState| s.collapse_to_idle())
+                    .child(text("×").font(font_label()).color(p.text_muted)),
+            ),
         NotchMode::Captured => {
             let dims = if s.last_capture_dims.0 > 0 {
                 format!("{}×{}", s.last_capture_dims.0, s.last_capture_dims.1)
