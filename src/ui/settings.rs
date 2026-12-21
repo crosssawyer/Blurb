@@ -2,16 +2,21 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, spacer, text};
 
-use crate::model::{FontPreset, HudDensity, HudPosition};
+use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition};
 use crate::storage::{data_dir, format_bytes, open_data_dir};
 use crate::ui::actions::{
-    InboxState, clear_completed_items, copy_mcp_config, preview_hud, set_auto_hide_secs, set_font,
-    set_hud_density, set_hud_position, set_retention_days, set_theme, toggle_auto_copy,
+    InboxState, clear_completed_items, copy_mcp_config, preview_hud, reset_keybinds,
+    set_auto_hide_secs, set_font, set_hud_density, set_hud_position, set_retention_days,
+    set_theme, toggle_auto_copy, toggle_recording_bind,
+};
+use crate::ui::icons::{
+    icon_appearance, icon_arrow_left, icon_folder, icon_keyboard, icon_play, icon_reset,
+    icon_sliders, icon_terminal,
 };
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
-    button_contact_shadow, grain_overlay, h_seam, inset_top_light, keycap, seg_button, seg_group,
-    style_card, style_primary_btn, style_tactile_btn,
+    button_contact_shadow, grain_overlay, h_seam, inset_recess, inset_top_light, seg_button,
+    seg_group, style_card, style_primary_btn, style_tactile_btn,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,7 +105,18 @@ fn shortcut_row(keys: &'static str, desc: &'static str, p: Palette, ty: TypeScal
         .center_y()
         .justify_between()
         .child(text(desc).font(ty.body_medium).color(p.text_secondary))
-        .child(keycap(keys, p, ty))
+        .child(
+            row()
+                .h(26.0)
+                .min_w(72.0)
+                .px(10.0)
+                .center()
+                .radius(5.5)
+                .continuous_corners()
+                .fill(p.well.alpha(0.65))
+                .border(1.0, p.border)
+                .child(text(keys).font(ty.mono).color(p.text_muted)),
+        )
 }
 
 fn theme_swatch_card(
@@ -420,11 +436,13 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
             .key("preview-hud-btn")
             .role("button")
             .label("Preview")
-            .h(24.0)
+            .h(26.0)
             .px(10.0)
+            .gap(6.0)
             .center()
             .press_scale(0.97)
             .on_press(|s: &mut InboxState| preview_hud(s))
+            .child(icon_play(10.0, p.accent))
             .child(text("Preview").font(ty.small).color(p.text)),
         p,
     );
@@ -790,25 +808,119 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
     col().w_full().gap(14.0).child(folder_card).child(cleanup_card)
 }
 
-fn shortcuts_pane(p: Palette, ty: TypeScale) -> El {
-    style_card(
-        col()
-            .w_full()
-            .child(shortcut_row("⌥⇧S", "Capture screen region", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("N", "Attach note to latest capture & add to To-Dos", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("T", "Add latest capture to To-Dos", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("A", "Annotate or blur latest capture", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("⌥⇧N", "Quick note", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("⌥⇧T", "Toggle inbox window", p, ty))
-            .child(h_seam(p))
-            .child(shortcut_row("⌘,", "Settings", p, ty)),
+fn bind_row(s: &InboxState, slot: BindSlot, p: Palette, ty: TypeScale) -> El {
+    let recording = s.recording_bind == Some(slot);
+    let keys_label = if recording {
+        "Press keys…".to_owned()
+    } else {
+        s.store.keybinds.display(slot)
+    };
+
+    let mut badge = row()
+        .key(format!("bind-{}", slot.label()))
+        .role("button")
+        .label(slot.label())
+        .h(26.0)
+        .min_w(72.0)
+        .px(10.0)
+        .center()
+        .radius(5.5)
+        .continuous_corners()
+        .press_scale(0.97)
+        .motion(SPRING_SNAPPY)
+        .on_press(move |st: &mut InboxState| toggle_recording_bind(st, slot));
+
+    if recording {
+        badge = badge
+            .fill(p.well)
+            .border(1.5, p.accent)
+            .box_shadow(inset_recess(p))
+            .child(text(keys_label).font(ty.small).color(p.accent));
+    } else {
+        badge = badge
+            .fill(p.well)
+            .border(1.0, p.border_strong)
+            .hover(p.surface_hover)
+            .box_shadow(inset_recess(p))
+            .child(text(keys_label).font(ty.mono).color(p.text));
+    }
+
+    row()
+        .w_full()
+        .px(15.0)
+        .py(10.0)
+        .gap(12.0)
+        .center_y()
+        .justify_between()
+        .child(text(slot.label()).font(ty.body_medium).color(p.text_secondary))
+        .child(badge)
+}
+
+fn shortcuts_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
+    let section_fg = if s.theme == ThemePreset::MatteClay {
+        p.header_text
+    } else {
+        p.text_secondary
+    };
+
+    let reset_btn = style_tactile_btn(
+        row()
+            .key("reset-keybinds")
+            .role("button")
+            .h(26.0)
+            .px(10.0)
+            .gap(6.0)
+            .center()
+            .press_scale(0.97)
+            .on_press(|st: &mut InboxState| reset_keybinds(st))
+            .child(icon_reset(12.0, p.text_secondary))
+            .child(text("Reset").font(ty.small).color(p.text)),
         p,
-    )
+    );
+
+    let mut global_card = col().w_full();
+    for (idx, slot) in BindSlot::GLOBAL.iter().enumerate() {
+        if idx > 0 {
+            global_card = global_card.child(h_seam(p));
+        }
+        global_card = global_card.child(bind_row(s, *slot, p, ty));
+    }
+    global_card = global_card
+        .child(h_seam(p))
+        .child(shortcut_row("⌘,", "Open Settings", p, ty));
+
+    let mut hud_card = col().w_full();
+    for (idx, slot) in BindSlot::HUD.iter().enumerate() {
+        if idx > 0 {
+            hud_card = hud_card.child(h_seam(p));
+        }
+        hud_card = hud_card.child(bind_row(s, *slot, p, ty));
+    }
+
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .justify_between()
+                        .child(text("Global shortcuts").font(ty.label).color(section_fg))
+                        .child(reset_btn),
+                )
+                .child(style_card(global_card, p)),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(text("Post-capture HUD keys").font(ty.label).color(section_fg))
+                .child(style_card(hud_card, p)),
+        )
 }
 
 fn integrations_pane(p: Palette, ty: TypeScale) -> El {
@@ -879,8 +991,9 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             .role("tab")
             .checked(is_on)
             .w_full()
-            .h(30.0)
+            .h(32.0)
             .px(10.0)
+            .gap(9.0)
             .center_y()
             .radius(R_CTRL)
             .continuous_corners()
@@ -888,6 +1001,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             .motion(SPRING_SNAPPY)
             .on_press(move |s: &mut InboxState| {
                 s.settings_tab = tab;
+                s.recording_bind = None;
                 if tab == SettingsTab::Storage {
                     s.refresh_storage_stats_async();
                 }
@@ -923,15 +1037,35 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             p.text_secondary
         };
 
-        nav_list = nav_list.child(item.child(text(tab.label()).font(ty.label).color(label_color)));
+        let icon_color = if is_on {
+            p.accent
+        } else if is_clay {
+            p.header_muted
+        } else {
+            p.text_muted
+        };
+        let tab_icon = match tab {
+            SettingsTab::General => icon_sliders(14.0, icon_color),
+            SettingsTab::Appearance => icon_appearance(14.0, icon_color),
+            SettingsTab::Storage => icon_folder(14.0, icon_color),
+            SettingsTab::Shortcuts => icon_keyboard(14.0, icon_color),
+            SettingsTab::Integrations => icon_terminal(14.0, icon_color),
+        };
+
+        nav_list = nav_list.child(
+            item.child(tab_icon)
+                .child(text(tab.label()).font(ty.label).color(label_color)),
+        );
     }
 
+    let back_color = if is_clay { p.header_muted } else { p.text_secondary };
     let back_btn = row()
         .key("settings-back")
         .role("button")
         .w_full()
-        .h(28.0)
+        .h(30.0)
         .px(10.0)
+        .gap(8.0)
         .center_y()
         .radius(R_CTRL)
         .continuous_corners()
@@ -941,12 +1075,12 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             p.surface
         })
         .press_scale(0.98)
-        .on_press(|s: &mut InboxState| s.show_settings = false)
-        .child(
-            text("← Back to Blurb")
-                .font(ty.label)
-                .color(if is_clay { p.header_muted } else { p.text_secondary }),
-        );
+        .on_press(|s: &mut InboxState| {
+            s.recording_bind = None;
+            s.show_settings = false;
+        })
+        .child(icon_arrow_left(13.0, back_color))
+        .child(text("Back to Blurb").font(ty.label).color(back_color));
 
     let sidebar = col()
         .key("settings-sidebar")
@@ -982,7 +1116,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
         SettingsTab::General => general_pane(s, p, ty),
         SettingsTab::Appearance => appearance_pane(s, p, ty),
         SettingsTab::Storage => storage_pane(s, p, ty),
-        SettingsTab::Shortcuts => shortcuts_pane(p, ty),
+        SettingsTab::Shortcuts => shortcuts_pane(s, p, ty),
         SettingsTab::Integrations => integrations_pane(p, ty),
     };
 

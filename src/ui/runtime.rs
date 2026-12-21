@@ -11,11 +11,12 @@ use rune::{
 };
 
 use crate::ipc::{IpcCommand, spawn_ipc_listener};
-use crate::model::{NotchGeometry, ToolKind};
+use crate::model::{BindSlot, Keybinds, NotchGeometry, ToolKind};
 use crate::storage::load_store;
 use crate::ui::actions::{
-    InboxState, SharedHandles, hud_placement, open_inbox, open_settings,
-    save_annotations_and_copy, toggle_hud_position, toggle_theme, trigger_screen_capture,
+    InboxState, SharedHandles, handle_record_bind_key, hud_placement, open_inbox, open_settings,
+    register_all_global_shortcuts, save_annotations_and_copy, toggle_hud_position, toggle_theme,
+    trigger_screen_capture,
 };
 use crate::ui::annotate::annotate_view;
 use crate::ui::capture_overlay::{CaptureOverlayState, capture_on_key, capture_overlay_view};
@@ -40,6 +41,10 @@ fn inbox_view(s: &InboxState, cx: &mut Cx<InboxState>) -> El {
 }
 
 fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if handle_record_bind_key(s, ev, tx) {
+        return true;
+    }
+
     if let Some(ann) = &mut s.annotating {
         if !ann.note.focused {
             match &ev.key {
@@ -105,31 +110,41 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// Crisp SDF anti-aliased rounded viewfinder + aperture lens macOS menu bar icon (44×44 @2×).
 fn tray_icon() -> TrayIcon {
     const SIZE: u32 = 44;
     let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
+    let c = 22.0_f32;
     for y in 0..SIZE {
+        let py = y as f32 + 0.5;
         for x in 0..SIZE {
-            let in_outer = (8..36).contains(&x) && (8..36).contains(&y);
-            let in_inner_hole = (11..33).contains(&x) && (11..33).contains(&y);
-            let in_core = (18..26).contains(&x) && (18..26).contains(&y);
-            let alpha = if (in_outer && !in_inner_hole) || in_core {
-                245u8
-            } else {
-                0u8
-            };
+            let px = x as f32 + 0.5;
+            // Signed distance to a rounded rectangle centered at (22, 22), half-size (14, 12), radius 4.5
+            let qx = (px - c).abs() - (14.0 - 4.5);
+            let qy = (py - c).abs() - (12.0 - 4.5);
+            let sdf_rect =
+                (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - 4.5;
+            // Outer stroke ring of thickness 2.8px around the rounded frame
+            let frame_cov = (1.55 - sdf_rect.abs()).clamp(0.0, 1.0);
+
+            // Inner aperture circle centered at (22, 22), radius 5.2, stroke 2.6px
+            let dist_c = (px - c).hypot(py - c);
+            let lens_cov = (1.45 - (dist_c - 5.2).abs()).clamp(0.0, 1.0);
+
+            let cov = frame_cov.max(lens_cov);
+            let alpha = (cov * 250.0).round() as u8;
             let idx = ((y * SIZE + x) * 4) as usize;
-            pixels[idx..idx + 4].copy_from_slice(&[240, 240, 240, alpha]);
+            pixels[idx..idx + 4].copy_from_slice(&[245, 245, 245, alpha]);
         }
     }
     TrayIcon::rgba(SIZE, SIZE, pixels).template(true)
 }
 
-fn tray_menu() -> Vec<TrayItem> {
+fn tray_menu(kb: &Keybinds) -> Vec<TrayItem> {
     vec![
-        TrayItem::action("snap", "Capture Screen (⌥⇧S)"),
-        TrayItem::action("note", "Quick Note (⌥⇧N)"),
-        TrayItem::action("inbox", "Open Blurb (⌥⇧T)"),
+        TrayItem::action("snap", format!("Capture Screen ({})", kb.display(BindSlot::Capture))),
+        TrayItem::action("note", format!("Quick Note ({})", kb.display(BindSlot::QuickNote))),
+        TrayItem::action("inbox", format!("Open Blurb ({})", kb.display(BindSlot::ToggleInbox))),
         TrayItem::action("settings", "Settings (⌘,)"),
         TrayItem::Separator,
         TrayItem::action("hud-pos", "Cycle Preview Position (Bottom / Top / Notch)"),
@@ -164,10 +179,16 @@ fn wire_ipc(handles: Arc<OnceLock<SharedHandles>>) {
     });
 }
 
-fn wire_tray(handles: Arc<OnceLock<SharedHandles>>) {
+fn wire_tray(handles: Arc<OnceLock<SharedHandles>>, kb: &Keybinds) {
+    let tooltip = format!(
+        "Blurb — {} Capture · {} Note · {} Inbox",
+        kb.display(BindSlot::Capture),
+        kb.display(BindSlot::QuickNote),
+        kb.display(BindSlot::ToggleInbox),
+    );
     let spec = TraySpec::new("dev.blurb.app", "Blurb", tray_icon())
-        .tooltip("Blurb — ⌥⇧S Capture · ⌥⇧N Note · ⌥⇧T Inbox")
-        .menu(tray_menu());
+        .tooltip(tooltip)
+        .menu(tray_menu(kb));
     if let Ok(tray) = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => open_inbox(&handles),
         TrayEvent::Menu(id) => match id.as_str() {
@@ -251,6 +272,7 @@ pub fn run_gui() {
         let initial_auto_hide = initial_store.auto_hide_secs;
         let initial_font = initial_store.font;
         let initial_theme = ThemePreset::from_str(&initial_store.theme);
+        let initial_keybinds = initial_store.keybinds.clone();
 
         let init_handles = handles.clone();
         let init_store = initial_store;
@@ -270,30 +292,7 @@ pub fn run_gui() {
         let mut app = App::new(inbox_spec)
             .init(move || InboxState::from_store(init_store, init_handles.clone()))
             .titlebar(Titlebar::new(46.0))
-            .keep_running()
-            .global_shortcut("alt+shift+s", |s, _| {
-                trigger_screen_capture(&s.handles);
-            })
-            .global_shortcut("alt+shift+n", |s, _| {
-                if let Some(h) = s.handles.get() {
-                    h.notch.update(|n, _| n.enter_note_composer(false));
-                    h.notch.fade_in(Duration::from_millis(160));
-                }
-            })
-            .global_shortcut("alt+shift+t", |s, _| {
-                let handles = s.handles.clone();
-                if let Some(h) = handles.get() {
-                    if h.inbox.is_visible() {
-                        h.inbox.hide();
-                    } else {
-                        s.annotating = None;
-                        s.show_settings = false;
-                        s.reload_from_disk();
-                        h.inbox.open();
-                        h.inbox.focus();
-                    }
-                }
-            });
+            .keep_running();
 
         if !start_open {
             app = app.windowless();
@@ -321,6 +320,7 @@ pub fn run_gui() {
                 initial_density,
                 initial_auto_hide,
                 notch_geom,
+                initial_keybinds.clone(),
                 handles.clone(),
             ),
         );
@@ -350,18 +350,23 @@ pub fn run_gui() {
 
         if !headless {
             eprintln!(
-                "Blurb ready [{} · HUD:{}] · ⌥⇧S Snap · ⌥⇧N Quick Note · ⌥⇧T Inbox",
+                "Blurb ready [{} · HUD:{}] · {} Snap · {} Quick Note · {} Inbox",
                 initial_theme.label(),
-                initial_pos.label()
+                initial_pos.label(),
+                initial_keybinds.display(BindSlot::Capture),
+                initial_keybinds.display(BindSlot::QuickNote),
+                initial_keybinds.display(BindSlot::ToggleInbox),
             );
             if let Some(h) = handles.get() {
-                h.inbox.update(|st, _| {
+                let ids = register_all_global_shortcuts(&h.inbox, &initial_keybinds);
+                h.inbox.update(move |st, _| {
+                    st.shortcut_ids = ids;
                     st.refresh_thumbnails_async();
                     st.refresh_storage_stats_async();
                 });
             }
             wire_ipc(handles.clone());
-            wire_tray(handles.clone());
+            wire_tray(handles.clone(), &initial_keybinds);
         }
 
         vec![WindowSpec::from_app("snapnote", app)]

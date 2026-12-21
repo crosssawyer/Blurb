@@ -9,11 +9,12 @@ use rune::{
 
 use crate::imaging::synthetic_demo_screen;
 use crate::model::{
-    Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, NotchGeometry, StoreData,
-    ToolKind, unix_now,
+    Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry,
+    StoreData, ToolKind, unix_now,
 };
 use crate::ui::actions::{InboxState, PreviewScene, begin_annotate_in_inbox};
 use crate::ui::capture_overlay::CaptureOverlayState;
+use crate::ui::icons::icon_close;
 use crate::ui::notch::{
     NotchMode, NotchState, notch_dimensions, notch_ear, notch_popout_dimensions,
     notch_scene_backdrop,
@@ -62,6 +63,12 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
         populate_demo_data(s);
         s.show_settings = true;
         s.settings_tab = SettingsTab::Storage;
+    }),
+    ("settings-shortcuts", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_settings = true;
+        s.settings_tab = SettingsTab::Shortcuts;
     }),
     ("settings-clay", |s| {
         s.theme = ThemePreset::MatteClay;
@@ -174,6 +181,7 @@ fn populate_demo_data(s: &mut InboxState) {
         auto_hide_secs: 5,
         auto_copy: true,
         retention_days: 7,
+        keybinds: Keybinds::default(),
         items: vec![
             CaptureItem {
                 id: 4,
@@ -268,6 +276,7 @@ fn setup_notch_scene(
         density,
         5,
         geom,
+        Keybinds::default(),
         s.handles.clone(),
     );
     ns.mode = mode;
@@ -352,8 +361,8 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                         p,
                     ))
                     .child(
-                        row().size(18.0, 22.0).center()
-                            .child(text("×").font(ty.label).color(p.text_muted)),
+                        row().size(20.0, 22.0).center()
+                            .child(icon_close(10.0, p.text_muted)),
                     ),
             ),
         NotchMode::Captured => col()
@@ -374,7 +383,7 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                             .center_y()
                             .gap(6.0)
                             .child(text("840×520").font(ty.meta).color(p.text_muted))
-                            .child(text("×").font(ty.label).color(p.text_muted)),
+                            .child(row().size(20.0, 20.0).center().child(icon_close(10.0, p.text_muted))),
                     ),
             )
             .child(
@@ -593,7 +602,7 @@ fn render_floating_preview(ns: &NotchState) -> El {
                         p,
                     )),
             )
-            .child(text("×").font(ty.label).color(p.text_muted)),
+            .child(row().size(22.0, 24.0).center().child(icon_close(10.5, p.text_muted))),
         NotchMode::Captured => row()
             .w_full()
             .h_full()
@@ -632,7 +641,7 @@ fn render_floating_preview(ns: &NotchState) -> El {
             )
             .child(
                 row().size(24.0, 24.0).center()
-                    .child(text("×").font(ty.label).color(p.text_muted)),
+                    .child(icon_close(10.5, p.text_muted)),
             ),
         NotchMode::NoteComposer => col()
             .w_full()

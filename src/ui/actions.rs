@@ -11,13 +11,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rune::{
-    Align, AppHandle, ClipboardContent, ClipboardImage, OverlayHandle, OverlayPlacement, Pixels,
-    ScreenEdge, TextEdit, Tx,
+    Align, AppHandle, ClipboardContent, ClipboardImage, Key, KeyEvent, OverlayHandle,
+    OverlayPlacement, Pixels, ScreenEdge, Shortcut, ShortcutError, ShortcutId, TextEdit, Tx,
 };
 
 use crate::imaging::{RgbaBuffer, png_dimensions, synthetic_demo_screen};
 use crate::model::{
-    FontPreset, HudDensity, HudPosition, StoreData, ToolKind, extract_hashtags,
+    BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, StoreData, ToolKind,
+    extract_hashtags, format_shortcut_keycaps,
 };
 use crate::platform::{
     capture_region_to_png, copy_png_file_to_clipboard, frontmost_app_name,
@@ -56,6 +57,8 @@ pub struct InboxState {
     pub hud_position: HudPosition,
     pub show_settings: bool,
     pub settings_tab: SettingsTab,
+    pub recording_bind: Option<BindSlot>,
+    pub shortcut_ids: [Option<ShortcutId>; 3],
     pub store: StoreData,
     pub filter: FilterTab,
     pub quick_add: TextEdit,
@@ -80,6 +83,8 @@ impl InboxState {
             hud_position,
             show_settings: false,
             settings_tab: SettingsTab::General,
+            recording_bind: None,
+            shortcut_ids: [None, None, None],
             store,
             filter: FilterTab::Open,
             quick_add: TextEdit::new(""),
@@ -752,4 +757,286 @@ pub fn submit_inbox_quick_add(s: &mut InboxState) {
     s.quick_add.clear();
     let _ = save_store(&s.store);
     sync_notch_open_count(&s.handles, s.store.open_count());
+}
+
+// ---------------------------------------------------------------------------
+// Adjustable Global & Post-Capture Keybinds (Live Re-registration)
+// ---------------------------------------------------------------------------
+
+fn global_slot_index(slot: BindSlot) -> Option<usize> {
+    match slot {
+        BindSlot::Capture => Some(0),
+        BindSlot::QuickNote => Some(1),
+        BindSlot::ToggleInbox => Some(2),
+        _ => None,
+    }
+}
+
+pub fn register_global_slot(
+    inbox: &AppHandle<InboxState>,
+    slot: BindSlot,
+    accel: &str,
+) -> Result<ShortcutId, String> {
+    let shortcut: Shortcut = accel
+        .parse()
+        .map_err(|_| format!("Invalid shortcut \"{accel}\""))?;
+    let res = match slot {
+        BindSlot::Capture => inbox.register_shortcut(shortcut.clone(), |s, _| {
+            trigger_screen_capture(&s.handles);
+        }),
+        BindSlot::QuickNote => inbox.register_shortcut(shortcut.clone(), |s, _| {
+            if let Some(h) = s.handles.get() {
+                h.notch.update(|n, _| n.enter_note_composer(false));
+                h.notch.fade_in(Duration::from_millis(160));
+            }
+        }),
+        BindSlot::ToggleInbox => inbox.register_shortcut(shortcut.clone(), |s, _| {
+            let handles = s.handles.clone();
+            if let Some(h) = handles.get() {
+                if h.inbox.is_visible() {
+                    h.inbox.hide();
+                } else {
+                    s.annotating = None;
+                    s.show_settings = false;
+                    s.recording_bind = None;
+                    s.reload_from_disk();
+                    h.inbox.open();
+                    h.inbox.focus();
+                }
+            }
+        }),
+        _ => return Err("Not a global shortcut slot".into()),
+    };
+    res.map_err(|err| match err {
+        ShortcutError::Conflict => match inbox.shortcut_owner(&shortcut) {
+            Some(owner) => format!("{} is already used by {owner}", format_shortcut_keycaps(accel)),
+            None => format!("{} is already in use by another app", format_shortcut_keycaps(accel)),
+        },
+        other => format!("Could not bind {}: {other:?}", format_shortcut_keycaps(accel)),
+    })
+}
+
+pub fn register_all_global_shortcuts(
+    inbox: &AppHandle<InboxState>,
+    keybinds: &Keybinds,
+) -> [Option<ShortcutId>; 3] {
+    let mut ids = [None, None, None];
+    for slot in BindSlot::GLOBAL {
+        if let Some(idx) = global_slot_index(slot) {
+            match register_global_slot(inbox, slot, keybinds.get(slot)) {
+                Ok(id) => ids[idx] = Some(id),
+                Err(e) => eprintln!("blurb shortcut warning ({}): {e}", slot.label()),
+            }
+        }
+    }
+    ids
+}
+
+fn sync_notch_keybinds(handles: &Arc<OnceLock<SharedHandles>>, keybinds: Keybinds) {
+    if let Some(h) = handles.get() {
+        h.notch.update(move |n, _| n.keybinds = keybinds);
+    }
+}
+
+pub fn toggle_recording_bind(s: &mut InboxState, slot: BindSlot) {
+    if s.recording_bind == Some(slot) {
+        s.recording_bind = None;
+    } else {
+        s.recording_bind = Some(slot);
+        s.banner = Some(if slot.is_global() {
+            format!("Press new shortcut for \"{}\" (Esc to cancel)", slot.label())
+        } else {
+            format!("Press a single letter/number for \"{}\" (Esc to cancel)", slot.label())
+        });
+    }
+}
+
+fn key_event_to_global_accel(ev: &KeyEvent, base: Option<char>) -> Option<String> {
+    let key_name: String = match &ev.key {
+        Key::Modifier { .. } | Key::Escape => return None,
+        Key::Function(n) if (1..=24).contains(n) => format!("f{n}"),
+        Key::Command(c) => char_to_key_name(*c)?,
+        Key::Enter => "enter".into(),
+        Key::Tab => "tab".into(),
+        Key::Backspace => "backspace".into(),
+        Key::Delete => "delete".into(),
+        Key::Up => "up".into(),
+        Key::Down => "down".into(),
+        Key::Left => "left".into(),
+        Key::Right => "right".into(),
+        Key::Text(t) => {
+            if let Some(ch) = base.or_else(|| t.chars().next()) {
+                char_to_key_name(ch)?
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+
+    let is_fn_key = matches!(ev.key, Key::Function(_));
+    let has_mod = ev.mods.ctrl || ev.mods.alt || ev.mods.cmd || ev.mods.logo;
+    if !has_mod && !is_fn_key {
+        return None;
+    }
+
+    let mut parts: Vec<&str> = Vec::new();
+    if ev.mods.ctrl {
+        parts.push("ctrl");
+    }
+    if ev.mods.alt {
+        parts.push("alt");
+    }
+    if ev.mods.shift {
+        parts.push("shift");
+    }
+    if ev.mods.cmd || ev.mods.logo {
+        parts.push("super");
+    }
+    parts.push(&key_name);
+    let accel = parts.join("+");
+    accel.parse::<Shortcut>().ok().map(|s| s.to_string())
+}
+
+fn char_to_key_name(c: char) -> Option<String> {
+    let lc = c.to_ascii_lowercase();
+    match lc {
+        'a'..='z' | '0'..='9' => Some(lc.to_string()),
+        ' ' => Some("space".into()),
+        ',' => Some("comma".into()),
+        '.' => Some("period".into()),
+        '/' => Some("slash".into()),
+        '-' => Some("minus".into()),
+        '=' => Some("equal".into()),
+        '[' => Some("bracketleft".into()),
+        ']' => Some("bracketright".into()),
+        ';' => Some("semicolon".into()),
+        '\'' => Some("quote".into()),
+        '`' => Some("backquote".into()),
+        '\\' => Some("backslash".into()),
+        _ => None,
+    }
+}
+
+fn key_event_to_single_hud_key(ev: &KeyEvent, base: Option<char>) -> Option<String> {
+    if ev.mods.ctrl || ev.mods.alt || ev.mods.cmd || ev.mods.logo {
+        return None;
+    }
+    match &ev.key {
+        Key::Text(t) => {
+            let ch = base.or_else(|| t.chars().next())?.to_ascii_lowercase();
+            if ch.is_ascii_alphanumeric() {
+                Some(ch.to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Handles a keypress while the user is recording a custom keybind in Settings → Shortcuts.
+pub fn handle_record_bind_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(slot) = s.recording_bind else {
+        return false;
+    };
+    if ev.key == Key::Escape {
+        s.recording_bind = None;
+        s.banner = None;
+        return true;
+    }
+    if matches!(ev.key, Key::Modifier { .. }) {
+        return true;
+    }
+
+    if slot.is_global() {
+        let Some(accel) = key_event_to_global_accel(ev, tx.key_base()) else {
+            s.banner = Some("Include ⌘, ⌥, or ⌃ (or use a Function key)".into());
+            return true;
+        };
+        for other in BindSlot::GLOBAL {
+            if other != slot && s.store.keybinds.get(other) == accel {
+                s.banner = Some(format!(
+                    "{} is already assigned to \"{}\"",
+                    format_shortcut_keycaps(&accel),
+                    other.label()
+                ));
+                return true;
+            }
+        }
+
+        let old_accel = s.store.keybinds.get(slot).to_owned();
+        if let (Some(idx), Some(h)) = (global_slot_index(slot), s.handles.get()) {
+            if let Some(old_id) = s.shortcut_ids[idx].take() {
+                let _ = h.inbox.unregister_shortcut(old_id);
+            }
+            match register_global_slot(&h.inbox, slot, &accel) {
+                Ok(new_id) => {
+                    s.shortcut_ids[idx] = Some(new_id);
+                }
+                Err(err) => {
+                    // Restore previous shortcut so the user never loses a working bind.
+                    if let Ok(restored) = register_global_slot(&h.inbox, slot, &old_accel) {
+                        s.shortcut_ids[idx] = Some(restored);
+                    }
+                    s.recording_bind = None;
+                    s.banner = Some(err);
+                    return true;
+                }
+            }
+        }
+
+        s.store.keybinds.set(slot, accel.clone());
+        let _ = save_store(&s.store);
+        sync_notch_keybinds(&s.handles, s.store.keybinds.clone());
+        s.recording_bind = None;
+        s.banner = Some(format!(
+            "Updated \"{}\" to {}",
+            slot.label(),
+            format_shortcut_keycaps(&accel)
+        ));
+        true
+    } else {
+        let Some(ch) = key_event_to_single_hud_key(ev, tx.key_base()) else {
+            s.banner = Some("Press a single letter or number key (no modifiers)".into());
+            return true;
+        };
+        for other in BindSlot::HUD {
+            if other != slot && s.store.keybinds.get(other) == ch {
+                s.banner = Some(format!(
+                    "{} is already assigned to \"{}\"",
+                    ch.to_uppercase(),
+                    other.label()
+                ));
+                return true;
+            }
+        }
+        s.store.keybinds.set(slot, ch.clone());
+        let _ = save_store(&s.store);
+        sync_notch_keybinds(&s.handles, s.store.keybinds.clone());
+        s.recording_bind = None;
+        s.banner = Some(format!(
+            "Updated \"{}\" to {}",
+            slot.label(),
+            ch.to_uppercase()
+        ));
+        true
+    }
+}
+
+pub fn reset_keybinds(s: &mut InboxState) {
+    s.recording_bind = None;
+    let defaults = Keybinds::default();
+    if let Some(h) = s.handles.get() {
+        for slot_id in &mut s.shortcut_ids {
+            if let Some(id) = slot_id.take() {
+                let _ = h.inbox.unregister_shortcut(id);
+            }
+        }
+        s.shortcut_ids = register_all_global_shortcuts(&h.inbox, &defaults);
+    }
+    s.store.keybinds = defaults.clone();
+    let _ = save_store(&s.store);
+    sync_notch_keybinds(&s.handles, defaults);
+    s.banner = Some("Shortcuts reset to defaults".into());
 }

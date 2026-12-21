@@ -16,11 +16,12 @@ use rune::{
     Tx, col, el, row, spacer, text, text_input,
 };
 
-use crate::model::{FontPreset, HudDensity, HudPosition, NotchGeometry};
+use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry};
 use crate::ui::actions::{
     SharedHandles, open_annotate_for_id, open_inbox, promote_capture_to_todo,
     save_note_from_notch, trigger_screen_capture,
 };
+use crate::ui::icons::icon_close;
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, R_FRAME, SPRING_NOTCH, SPRING_SNAPPY, ThemePreset, TypeScale,
     chassis_shadow_ambient, chassis_shadow_contact, grain_overlay, h_seam, inset_recess,
@@ -112,6 +113,7 @@ pub struct NotchState {
     pub position: HudPosition,
     pub density: HudDensity,
     pub geom: NotchGeometry,
+    pub keybinds: Keybinds,
     pub mode: NotchMode,
     pub hovered: bool,
     pub open_todos: usize,
@@ -136,6 +138,7 @@ impl NotchState {
         density: HudDensity,
         auto_hide_secs: u64,
         geom: NotchGeometry,
+        keybinds: Keybinds,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         let timer = Some(AutoHideTimer::new(handles.clone()));
@@ -145,6 +148,7 @@ impl NotchState {
             position,
             density,
             geom,
+            keybinds,
             mode: NotchMode::Idle,
             hovered: false,
             open_todos,
@@ -170,6 +174,7 @@ impl NotchState {
         density: HudDensity,
         auto_hide_secs: u64,
         geom: NotchGeometry,
+        keybinds: Keybinds,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         Self {
@@ -178,6 +183,7 @@ impl NotchState {
             position,
             density,
             geom,
+            keybinds,
             mode: NotchMode::Idle,
             hovered: false,
             open_todos,
@@ -248,18 +254,18 @@ impl NotchState {
 pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match s.mode {
         NotchMode::Captured => match &ev.key {
-            Key::Text(t) if t.eq_ignore_ascii_case("n") => {
+            Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_note) => {
                 s.enter_note_composer(true);
                 true
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("t") => {
+            Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_todo) => {
                 if let Some(id) = s.last_capture_id {
                     s.open_todos = promote_capture_to_todo(&s.handles, id);
                     s.show_toast("Added to To-Dos", false, 1.8);
                 }
                 true
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("a") => {
+            Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_annotate) => {
                 if let Some(id) = s.last_capture_id {
                     open_annotate_for_id(&s.handles, id);
                     s.collapse_to_idle();
@@ -430,6 +436,11 @@ fn notch_popout_view(s: &NotchState) -> El {
     let nh = even(s.geom.height.clamp(28.0, 44.0));
     let (w, h, r_bot) = notch_popout_dimensions(&s.mode, s.density, s.geom);
 
+    let k_capture = s.keybinds.display(BindSlot::Capture);
+    let k_note = s.keybinds.display(BindSlot::HudNote);
+    let k_todo = s.keybinds.display(BindSlot::HudTodo);
+    let k_ann = s.keybinds.display(BindSlot::HudAnnotate);
+
     let swap = Transition::opacity()
         .combined(Transition::offset(0.0, -6.0))
         .combined(Transition::scale(0.97));
@@ -459,7 +470,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .grow(1.0)
                             .justify_end()
                             .center_y()
-                            .child(keycap("⌥⇧S", p, ty)),
+                            .child(keycap(&k_capture, p, ty)),
                     ),
             )
             .child(
@@ -516,7 +527,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .center()
                             .press_scale(0.94)
                             .on_press(|s: &mut NotchState| s.enter_note_composer(true))
-                            .child(text("N").font(ty.small).color(p.primary_text)),
+                            .child(text(k_note.clone()).font(ty.small).color(p.primary_text)),
                         p,
                     ))
                     .child(style_tactile_btn(
@@ -534,7 +545,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                     s.show_toast("Added to To-Dos", false, 1.8);
                                 }
                             })
-                            .child(text("T").font(ty.small).color(p.text)),
+                            .child(text(k_todo.clone()).font(ty.small).color(p.text)),
                         p,
                     ))
                     .child(style_tactile_btn(
@@ -552,7 +563,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                     s.collapse_to_idle();
                                 }
                             })
-                            .child(text("A").font(ty.small).color(p.text)),
+                            .child(text(k_ann.clone()).font(ty.small).color(p.text)),
                         p,
                     ))
                     .child(
@@ -560,12 +571,12 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .key("cap-c-dismiss")
                             .hit()
                             .role("button")
-                            .size(18.0, 22.0)
+                            .size(20.0, 22.0)
                             .center()
                             .radius(4.5)
                             .hover(p.surface_hover)
                             .on_press(|s: &mut NotchState| s.collapse_to_idle())
-                            .child(text("×").font(ty.label).color(p.text_muted)),
+                            .child(icon_close(10.0, p.text_muted)),
                     ),
             ),
         // Standard + Notch: top status wings flanking camera + smooth drop-down action tray below!
@@ -618,7 +629,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                         .radius(4.5)
                                         .hover(p.surface_hover)
                                         .on_press(|s: &mut NotchState| s.collapse_to_idle())
-                                        .child(text("×").font(ty.label).color(p.text_muted)),
+                                        .child(icon_close(10.0, p.text_muted)),
                                 ),
                         ),
                 )
@@ -668,7 +679,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                         .color(p.primary_text),
                                                 )
                                                 .child(
-                                                    text("N")
+                                                    text(k_note.clone())
                                                         .font(ty.small)
                                                         .color(p.primary_text.alpha(0.72)),
                                                 ),
@@ -694,7 +705,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                 })
                                                 .child(text("To-Do").font(ty.small).color(p.text))
                                                 .child(
-                                                    text("T").font(ty.small).color(p.text_muted),
+                                                    text(k_todo.clone()).font(ty.small).color(p.text_muted),
                                                 ),
                                             p,
                                         ))
@@ -718,7 +729,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                     text("Annotate").font(ty.small).color(p.text),
                                                 )
                                                 .child(
-                                                    text("A").font(ty.small).color(p.text_muted),
+                                                    text(k_ann.clone()).font(ty.small).color(p.text_muted),
                                                 ),
                                             p,
                                         )),
@@ -911,6 +922,10 @@ fn floating_pill_view(s: &NotchState) -> El {
     let p = s.theme.palette();
     let ty = TypeScale::for_font(s.font);
     let (w, h) = notch_dimensions(&s.mode, s.density);
+    let k_capture = s.keybinds.display(BindSlot::Capture);
+    let k_note = s.keybinds.display(BindSlot::HudNote);
+    let k_todo = s.keybinds.display(BindSlot::HudTodo);
+    let k_ann = s.keybinds.display(BindSlot::HudAnnotate);
 
     let swap = Transition::opacity()
         .combined(Transition::scale(0.98))
@@ -926,7 +941,7 @@ fn floating_pill_view(s: &NotchState) -> El {
             .center()
             .transition(swap)
             .child(text("Blurb").font(ty.body_medium).color(p.text))
-            .child(keycap("⌥⇧S", p, ty)),
+            .child(keycap(&k_capture, p, ty)),
         NotchMode::Hover => row()
             .key("mode-hover")
             .w_full()
@@ -971,7 +986,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                             .center()
                             .press_scale(0.95)
                             .on_press(|s: &mut NotchState| s.enter_note_composer(true))
-                            .child(text("N").font(ty.small).color(p.primary_text)),
+                            .child(text(k_note.clone()).font(ty.small).color(p.primary_text)),
                         p,
                     ))
                     .child(style_tactile_btn(
@@ -989,7 +1004,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                                     s.show_toast("Added to To-Dos", false, 1.8);
                                 }
                             })
-                            .child(text("T").font(ty.small).color(p.text)),
+                            .child(text(k_todo.clone()).font(ty.small).color(p.text)),
                         p,
                     ))
                     .child(style_tactile_btn(
@@ -1007,7 +1022,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                                     s.collapse_to_idle();
                                 }
                             })
-                            .child(text("A").font(ty.small).color(p.text)),
+                            .child(text(k_ann.clone()).font(ty.small).color(p.text)),
                         p,
                     )),
             )
@@ -1016,12 +1031,12 @@ fn floating_pill_view(s: &NotchState) -> El {
                     .key("cap-c-dismiss")
                     .hit()
                     .role("button")
-                    .size(20.0, 24.0)
+                    .size(22.0, 24.0)
                     .center()
                     .radius(4.5)
                     .hover(p.surface_hover)
                     .on_press(|s: &mut NotchState| s.collapse_to_idle())
-                    .child(text("×").font(ty.label).color(p.text_muted)),
+                    .child(icon_close(10.5, p.text_muted)),
             ),
         NotchMode::Captured => {
             let sub = capture_subtitle(s.last_capture_dims, s.last_capture_app.as_ref());
@@ -1075,7 +1090,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                                                 .color(p.primary_text),
                                         )
                                         .child(
-                                            text("N")
+                                            text(k_note)
                                                 .font(ty.small)
                                                 .color(p.primary_text.alpha(0.72)),
                                         ),
@@ -1099,7 +1114,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                                             }
                                         })
                                         .child(text("To-Do").font(ty.small).color(p.text))
-                                        .child(text("T").font(ty.small).color(p.text_muted)),
+                                        .child(text(k_todo).font(ty.small).color(p.text_muted)),
                                     p,
                                 ))
                                 .child(style_tactile_btn(
@@ -1119,7 +1134,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                                             }
                                         })
                                         .child(text("Annotate").font(ty.small).color(p.text))
-                                        .child(text("A").font(ty.small).color(p.text_muted)),
+                                        .child(text(k_ann).font(ty.small).color(p.text_muted)),
                                     p,
                                 )),
                         ),
@@ -1134,7 +1149,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                         .radius(R_CTRL)
                         .hover(p.surface_hover)
                         .on_press(|s: &mut NotchState| s.collapse_to_idle())
-                        .child(text("×").font(ty.label).color(p.text_muted)),
+                        .child(icon_close(10.5, p.text_muted)),
                 )
         }
         NotchMode::NoteComposer => {

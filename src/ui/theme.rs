@@ -12,6 +12,7 @@ use rune::{
 };
 
 use crate::model::FontPreset;
+use crate::ui::icons::icon_close;
 
 static GEIST_VARIABLE: &[u8] =
     include_bytes!("../../vendor/rune/www/public/fonts/geist.ttf");
@@ -553,11 +554,11 @@ pub fn banner_bar<S: 'static>(
             row()
                 .key(dismiss_key)
                 .role("button")
-                .px(6.0)
-                .py(2.0)
+                .size(22.0, 22.0)
+                .center()
                 .radius(4.0)
                 .hover(p.surface)
                 .on_press(on_dismiss)
-                .child(text("×").font(ty.label).color(p.text_muted)),
+                .child(icon_close(11.0, p.text_muted)),
         )
 }

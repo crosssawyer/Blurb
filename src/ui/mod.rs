@@ -4,6 +4,7 @@ pub mod actions;
 pub mod annotate;
 pub mod capture_overlay;
 pub mod drawer;
+pub mod icons;
 pub mod notch;
 pub mod previews;
 pub mod runtime;

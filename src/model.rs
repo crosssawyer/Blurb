@@ -370,6 +370,191 @@ impl FontPreset {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindSlot {
+    Capture,
+    QuickNote,
+    ToggleInbox,
+    HudNote,
+    HudTodo,
+    HudAnnotate,
+}
+
+impl BindSlot {
+    pub const GLOBAL: [Self; 3] = [Self::Capture, Self::QuickNote, Self::ToggleInbox];
+    pub const HUD: [Self; 3] = [Self::HudNote, Self::HudTodo, Self::HudAnnotate];
+
+    pub fn is_global(self) -> bool {
+        matches!(self, Self::Capture | Self::QuickNote | Self::ToggleInbox)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Capture => "Capture screen region",
+            Self::QuickNote => "Quick note",
+            Self::ToggleInbox => "Toggle inbox window",
+            Self::HudNote => "Attach note to latest capture",
+            Self::HudTodo => "Add latest capture to To-Dos",
+            Self::HudAnnotate => "Annotate or blur latest capture",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keybinds {
+    pub capture: String,
+    pub quick_note: String,
+    pub toggle_inbox: String,
+    pub hud_note: String,
+    pub hud_todo: String,
+    pub hud_annotate: String,
+}
+
+impl Default for Keybinds {
+    fn default() -> Self {
+        Self {
+            capture: "alt+shift+s".into(),
+            quick_note: "alt+shift+n".into(),
+            toggle_inbox: "alt+shift+t".into(),
+            hud_note: "n".into(),
+            hud_todo: "t".into(),
+            hud_annotate: "a".into(),
+        }
+    }
+}
+
+impl Keybinds {
+    pub fn get(&self, slot: BindSlot) -> &str {
+        match slot {
+            BindSlot::Capture => &self.capture,
+            BindSlot::QuickNote => &self.quick_note,
+            BindSlot::ToggleInbox => &self.toggle_inbox,
+            BindSlot::HudNote => &self.hud_note,
+            BindSlot::HudTodo => &self.hud_todo,
+            BindSlot::HudAnnotate => &self.hud_annotate,
+        }
+    }
+
+    pub fn set(&mut self, slot: BindSlot, value: String) {
+        match slot {
+            BindSlot::Capture => self.capture = value,
+            BindSlot::QuickNote => self.quick_note = value,
+            BindSlot::ToggleInbox => self.toggle_inbox = value,
+            BindSlot::HudNote => self.hud_note = value,
+            BindSlot::HudTodo => self.hud_todo = value,
+            BindSlot::HudAnnotate => self.hud_annotate = value,
+        }
+    }
+
+    pub fn display(&self, slot: BindSlot) -> String {
+        format_shortcut_keycaps(self.get(slot))
+    }
+
+    pub fn to_json(&self) -> Value {
+        Value::Object(vec![
+            ("capture".into(), Value::String(self.capture.clone())),
+            ("quick_note".into(), Value::String(self.quick_note.clone())),
+            ("toggle_inbox".into(), Value::String(self.toggle_inbox.clone())),
+            ("hud_note".into(), Value::String(self.hud_note.clone())),
+            ("hud_todo".into(), Value::String(self.hud_todo.clone())),
+            ("hud_annotate".into(), Value::String(self.hud_annotate.clone())),
+        ])
+    }
+
+    pub fn from_json(v: &Value) -> Self {
+        let mut kb = Self::default();
+        let Some(obj) = v.as_object() else {
+            return kb;
+        };
+        let get = |k: &str| {
+            obj.iter()
+                .find(|(key, _)| key == k)
+                .and_then(|(_, val)| val.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        if let Some(s) = get("capture") {
+            kb.capture = s;
+        }
+        if let Some(s) = get("quick_note") {
+            kb.quick_note = s;
+        }
+        if let Some(s) = get("toggle_inbox") {
+            kb.toggle_inbox = s;
+        }
+        if let Some(s) = get("hud_note") {
+            kb.hud_note = s.to_lowercase();
+        }
+        if let Some(s) = get("hud_todo") {
+            kb.hud_todo = s.to_lowercase();
+        }
+        if let Some(s) = get("hud_annotate") {
+            kb.hud_annotate = s.to_lowercase();
+        }
+        kb
+    }
+}
+
+/// Formats a canonical Rune accelerator (`"alt+shift+s"`, `"super+shift+4"`, `"n"`) into
+/// crisp macOS keycap glyphs in Apple HIG modifier order (`⌃⌥⇧⌘`).
+pub fn format_shortcut_keycaps(accel: &str) -> String {
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut cmd = false;
+    let mut key_part = String::new();
+
+    for raw in accel.split('+') {
+        let p = raw.trim().to_ascii_lowercase();
+        match p.as_str() {
+            "ctrl" | "control" => ctrl = true,
+            "alt" | "opt" | "option" => alt = true,
+            "shift" => shift = true,
+            "super" | "cmd" | "command" | "meta" | "logo" | "mod" => cmd = true,
+            "space" | "spacebar" => key_part = "Space".into(),
+            "enter" | "return" => key_part = "↩".into(),
+            "tab" => key_part = "⇥".into(),
+            "backspace" => key_part = "⌫".into(),
+            "delete" => key_part = "⌦".into(),
+            "escape" | "esc" => key_part = "Esc".into(),
+            "up" => key_part = "↑".into(),
+            "down" => key_part = "↓".into(),
+            "left" => key_part = "←".into(),
+            "right" => key_part = "→".into(),
+            "comma" => key_part = ",".into(),
+            "period" => key_part = ".".into(),
+            "slash" => key_part = "/".into(),
+            "minus" => key_part = "-".into(),
+            "equal" | "plus" => key_part = "=".into(),
+            "bracketleft" => key_part = "[".into(),
+            "bracketright" => key_part = "]".into(),
+            "semicolon" => key_part = ";".into(),
+            "quote" => key_part = "'".into(),
+            "backquote" => key_part = "`".into(),
+            "backslash" => key_part = "\\".into(),
+            other if !other.is_empty() => key_part = other.to_uppercase(),
+            _ => {}
+        }
+    }
+
+    let mut out = String::new();
+    if ctrl {
+        out.push('⌃');
+    }
+    if alt {
+        out.push('⌥');
+    }
+    if shift {
+        out.push('⇧');
+    }
+    if cmd {
+        out.push('⌘');
+    }
+    out.push_str(&key_part);
+    out
+}
+
 #[derive(Clone, Debug)]
 pub struct StoreData {
     pub next_id: u64,
@@ -381,6 +566,7 @@ pub struct StoreData {
     pub auto_copy: bool,
     /// Auto-delete items & screenshots older than this many days (`0` = keep forever).
     pub retention_days: u64,
+    pub keybinds: Keybinds,
     pub items: Vec<CaptureItem>,
 }
 
@@ -395,6 +581,7 @@ impl Default for StoreData {
             auto_hide_secs: 5,
             auto_copy: true,
             retention_days: 7,
+            keybinds: Keybinds::default(),
             items: Vec::new(),
         }
     }
@@ -479,6 +666,7 @@ impl StoreData {
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
             ("auto_copy".into(), Value::Bool(self.auto_copy)),
             ("retention_days".into(), Value::Uint(self.retention_days)),
+            ("keybinds".into(), self.keybinds.to_json()),
             (
                 "items".into(),
                 Value::Array(self.items.iter().map(CaptureItem::to_json).collect()),
@@ -525,6 +713,9 @@ impl StoreData {
         let retention_days = get("retention_days")
             .and_then(Value::as_u64)
             .unwrap_or(7);
+        let keybinds = get("keybinds")
+            .map(Keybinds::from_json)
+            .unwrap_or_default();
         Self {
             next_id,
             hud_position,
@@ -534,6 +725,7 @@ impl StoreData {
             auto_hide_secs,
             auto_copy,
             retention_days,
+            keybinds,
             items,
         }
     }
@@ -653,5 +845,20 @@ mod tests {
         assert!(!fallback.has_hardware_notch);
         assert_eq!(fallback.width, 192.0);
         assert_eq!(fallback.height, 32.0);
+    }
+
+    #[test]
+    fn formats_shortcuts_and_roundtrips_keybinds() {
+        assert_eq!(format_shortcut_keycaps("alt+shift+s"), "⌥⇧S");
+        assert_eq!(format_shortcut_keycaps("super+shift+4"), "⇧⌘4");
+        assert_eq!(format_shortcut_keycaps("ctrl+alt+space"), "⌃⌥Space");
+        assert_eq!(format_shortcut_keycaps("n"), "N");
+
+        let kb = Keybinds {
+            capture: "super+shift+4".into(),
+            hud_note: "c".into(),
+            ..Default::default()
+        };
+        assert_eq!(Keybinds::from_json(&kb.to_json()), kb);
     }
 }

@@ -1,13 +1,16 @@
 //! Centered, tactile minimalist To-Do & Captures Inbox for Blurb.
 
 use rune::{
-    Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, row, text, text_input,
+    Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, el, row, text, text_input,
 };
 
 use crate::model::CaptureItem;
 use crate::ui::actions::{
     InboxState, begin_annotate_in_inbox, copy_item_image, delete_item, promote_item_in_inbox,
     submit_inbox_quick_add, toggle_item_done, trigger_screen_capture,
+};
+use crate::ui::icons::{
+    icon_camera, icon_check, icon_close, icon_copy, icon_pencil, icon_plus, icon_sliders,
 };
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
@@ -144,16 +147,12 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .on_press(move |s: &mut InboxState, _tx: &mut Tx| {
                 toggle_item_done(s, id);
             })
-            .children(done.then(|| {
-                text("✓")
-                    .font(TextStyle::new(10.0, 720.0))
-                    .color(p.check_ink)
-            }))
+            .children(done.then(|| icon_check(10.0, p.check_ink)))
     } else {
         el().key("snap-mark")
             .size(16.0, 16.0)
             .center()
-            .child(el().size(6.0, 6.0).radius(3.0).fill(p.border_strong))
+            .child(icon_camera(13.0, p.text_muted))
     };
 
     let mut meta_parts = vec![item.relative_time()];
@@ -236,21 +235,23 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
 
     row_el = row_el.child(body_col);
 
-    let mut actions = row().gap(4.0).center_y();
+    let mut actions = row().gap(5.0).center_y();
     if !is_todo {
         actions = actions.child(
             style_tactile_btn(
                 row()
                     .key(format!("promote-{id}"))
                     .role("button")
-                    .h(25.0)
+                    .h(26.0)
                     .px(9.0)
+                    .gap(5.0)
                     .center()
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState| {
                         promote_item_in_inbox(s, id);
                     })
-                    .child(text("+ To-Do").font(ty.small).color(p.text)),
+                    .child(icon_plus(10.5, p.text))
+                    .child(text("To-Do").font(ty.small).color(p.text)),
                 p,
             ),
         );
@@ -261,30 +262,36 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                 row()
                     .key(format!("copy-{id}"))
                     .role("button")
-                    .h(25.0)
+                    .h(26.0)
                     .px(8.0)
+                    .gap(5.0)
                     .center()
                     .radius(R_CTRL)
+                    .continuous_corners()
                     .hover(p.surface_hover)
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState, tx: &mut Tx| {
                         copy_item_image(s, id, tx);
                     })
+                    .child(icon_copy(12.0, p.text_secondary))
                     .child(text("Copy").font(ty.small).color(p.text_secondary)),
             )
             .child(
                 row()
                     .key(format!("ann-{id}"))
                     .role("button")
-                    .h(25.0)
+                    .h(26.0)
                     .px(8.0)
+                    .gap(5.0)
                     .center()
                     .radius(R_CTRL)
+                    .continuous_corners()
                     .hover(p.surface_hover)
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState| {
                         begin_annotate_in_inbox(s, id);
                     })
+                    .child(icon_pencil(12.0, p.text_secondary))
                     .child(text("Edit").font(ty.small).color(p.text_secondary)),
             );
     }
@@ -292,15 +299,16 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
         row()
             .key(format!("del-{id}"))
             .role("button")
-            .size(25.0, 25.0)
+            .size(26.0, 26.0)
             .center()
             .radius(R_CTRL)
+            .continuous_corners()
             .hover(p.surface_hover)
             .press_scale(0.92)
             .on_press(move |s: &mut InboxState| {
                 delete_item(s, id);
             })
-            .child(text("×").font(TextStyle::new(14.0, 500.0)).color(p.text_muted)),
+            .child(icon_close(11.0, p.text_muted)),
     );
 
     row_el.child(actions)
@@ -312,7 +320,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
     let open = s.store.open_count();
 
     // True symmetric 3-column header so "Blurb" is optically dead-center in the window.
-    let side_w = (leading_inset + 70.0).max(142.0);
+    let side_w = (leading_inset + 96.0).max(176.0);
 
     let mut title_center = row()
         .grow(1.0)
@@ -332,6 +340,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .role("button")
         .h(28.0)
         .px(10.0)
+        .gap(6.0)
         .center()
         .radius(R_CTRL)
         .continuous_corners()
@@ -345,6 +354,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             s.show_settings = true;
             s.refresh_storage_stats_async();
         })
+        .child(icon_sliders(13.0, p.header_muted))
         .child(text("Settings").font(ty.label).color(p.header_muted));
 
     let snap_btn = style_primary_btn(
@@ -352,12 +362,14 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .key("inbox-snap-btn")
             .role("button")
             .h(28.0)
-            .px(13.0)
+            .px(12.0)
+            .gap(6.0)
             .center()
             .press_scale(0.97)
             .on_press(|s: &mut InboxState| {
                 trigger_screen_capture(&s.handles);
             })
+            .child(icon_camera(13.0, p.primary_text))
             .child(text("Snap").font(ty.label).color(p.primary_text)),
         p,
     );
@@ -408,6 +420,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .w_full()
         .h(36.0)
         .px(13.0)
+        .gap(9.0)
         .center_y()
         .radius(R_CARD - 1.0)
         .continuous_corners()
@@ -415,6 +428,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .gradient(p.panel_top, p.panel_bot)
         .border_gradient(1.0, p.border_top, p.border_bot)
         .box_shadow(inset_recess(p))
+        .child(icon_plus(13.0, p.text_muted))
         .child(quick_input);
 
     let filtered: Vec<&CaptureItem> = s
