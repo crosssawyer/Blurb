@@ -1,5 +1,5 @@
 [package]
-name = "snapnote"
+name = "blurb"
 version = "0.1.0"
 edition = "2024"
 description = "Tactile Rune screenshot, annotation, quick-note & agent-native to-do HUD for macOS"

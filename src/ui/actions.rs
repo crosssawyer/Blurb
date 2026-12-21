@@ -338,7 +338,7 @@ pub fn toggle_auto_copy(s: &mut InboxState) {
 pub fn copy_mcp_config(s: &mut InboxState, tx: &mut Tx) {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "snapnote".into());
+        .unwrap_or_else(|_| "blurb".into());
     let snippet = format!(
         "{{\n  \"mcpServers\": {{\n    \"blurb\": {{\n      \"command\": \"{exe}\",\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
     );

@@ -956,7 +956,7 @@ fn integrations_pane(p: Palette, ty: TypeScale) -> El {
                     .gap(4.0)
                     .child(text("CLI command").font(ty.body_medium).color(p.text))
                     .child(
-                        text("snapnote mcp  ·  snapnote list  ·  snapnote add \"...\"")
+                        text("blurb mcp  ·  blurb list  ·  blurb add \"...\"")
                             .font(ty.mono)
                             .color(p.text_muted),
                     ),

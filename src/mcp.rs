@@ -1,11 +1,11 @@
-//! Agent-native CLI subcommands and stdio JSON-RPC 2.0 MCP server for SnapNote.
+//! Agent-native CLI subcommands and stdio JSON-RPC 2.0 MCP server for Blurb.
 //!
 //! Any AI coding agent (Antigravity, OpenCode, Claude Code, scripts) can run:
-//!   - `snapnote mcp` to connect over Model Context Protocol
-//!   - `snapnote add "Fix rail alert card #rail" [--image path.png]`
-//!   - `snapnote list [--status open|done|all] [--tag rail] [--json]`
-//!   - `snapnote done <id>` / `snapnote reopen <id>` / `snapnote rm <id>`
-//!   - `snapnote notify "Message for the notch HUD"`
+//!   - `blurb mcp` to connect over Model Context Protocol
+//!   - `blurb add "Fix rail alert card #rail" [--image path.png]`
+//!   - `blurb list [--status open|done|all] [--tag rail] [--json]`
+//!   - `blurb done <id>` / `blurb reopen <id>` / `blurb rm <id>`
+//!   - `blurb notify "Message for the HUD"`
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -78,17 +78,17 @@ pub fn try_run_cli(args: &[String]) -> bool {
 
 fn print_help() {
     println!(
-        "SnapNote — Rune screenshot, annotation, quick-note & agent to-do HUD\n\
+        "Blurb — Rune screenshot, annotation, quick-note & agent to-do HUD\n\
          \n\
          USAGE:\n\
-           snapnote                               Launch notch HUD, capture overlay & tray app\n\
-           snapnote add <text> [--image <png>]    Add a note/to-do (auto-extracts #tags)\n\
-           snapnote list [--status open|done|all] [--tag <t>] [--json]\n\
-           snapnote done <id>                     Mark to-do complete\n\
-           snapnote reopen <id>                   Reopen a completed to-do\n\
-           snapnote rm <id>                       Delete a to-do\n\
-           snapnote notify <message>              Pulse the notch pill with an agent toast\n\
-           snapnote mcp                           Run stdio JSON-RPC 2.0 MCP server for agents\n"
+           blurb                                  Launch HUD, capture overlay & menu bar app\n\
+           blurb add <text> [--image <png>]       Add a note/to-do (auto-extracts #tags)\n\
+           blurb list [--status open|done|all] [--tag <t>] [--json]\n\
+           blurb done <id>                        Mark to-do complete\n\
+           blurb reopen <id>                      Reopen a completed to-do\n\
+           blurb rm <id>                          Delete a to-do\n\
+           blurb notify <message>                 Pulse the HUD with an agent toast\n\
+           blurb mcp                              Run stdio JSON-RPC 2.0 MCP server for agents\n"
     );
 }
 
@@ -288,7 +288,7 @@ fn mcp_tools_list() -> Value {
         Value::Array(vec![
             mcp_tool(
                 "list_notes",
-                "List SnapNote to-dos and visual screenshot captures. Returns blurbs, tags, completion state, and redacted screenshot file paths.",
+                "List Blurb to-dos and visual screenshot captures. Returns blurbs, tags, completion state, and redacted screenshot file paths.",
                 vec![
                     ("status", "string", "Filter: open (default to-dos), done, snaps (screenshots), or all"),
                     ("tag", "string", "Optional hashtag filter without #"),
@@ -298,13 +298,13 @@ fn mcp_tools_list() -> Value {
             ),
             mcp_tool(
                 "get_note",
-                "Fetch full details for a single SnapNote capture/to-do by ID, including its redacted screenshot path and agent notes.",
-                vec![("id", "integer", "Numeric SnapNote item ID")],
+                "Fetch full details for a single Blurb capture/to-do by ID, including its redacted screenshot path and agent notes.",
+                vec![("id", "integer", "Numeric Blurb item ID")],
                 &["id"],
             ),
             mcp_tool(
                 "add_note",
-                "Add a new note or to-do item to SnapNote and pulse the user's notch HUD.",
+                "Add a new note or to-do item to Blurb and pulse the user's HUD.",
                 vec![
                     ("blurb", "string", "Note or to-do text (supports inline #tags)"),
                     ("tags", "string", "Optional comma-separated extra tags"),
@@ -314,9 +314,9 @@ fn mcp_tools_list() -> Value {
             ),
             mcp_tool(
                 "update_note",
-                "Update a SnapNote item's blurb, done status, tags, or attach agent_notes.",
+                "Update a Blurb item's blurb, done status, tags, or attach agent_notes.",
                 vec![
-                    ("id", "integer", "Numeric SnapNote item ID"),
+                    ("id", "integer", "Numeric Blurb item ID"),
                     ("blurb", "string", "Updated blurb text"),
                     ("is_todo", "boolean", "Whether this item appears in the To-Do list"),
                     ("done", "boolean", "Completion state"),
@@ -326,8 +326,8 @@ fn mcp_tools_list() -> Value {
             ),
             mcp_tool(
                 "notify_notch",
-                "Send a live spring-animated notification toast to the user's SnapNote notch HUD.",
-                vec![("message", "string", "Short status message to display in the notch")],
+                "Send a live spring-animated notification toast to the user's Blurb HUD.",
+                vec![("message", "string", "Short status message to display in the HUD")],
                 &["message"],
             ),
         ]),
@@ -475,8 +475,8 @@ fn run_mcp_server() {
                         (
                             "serverInfo".into(),
                             Value::Object(vec![
-                                ("name".into(), Value::String("snapnote".into())),
-                                ("version".into(), Value::String("0.1.0".into())),
+                                ("name".into(), Value::String("blurb".into())),
+                                ("version".into(), Value::String(env!("CARGO_PKG_VERSION").into())),
                             ]),
                         ),
                     ]),

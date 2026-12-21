@@ -369,6 +369,6 @@ pub fn run_gui() {
             wire_tray(handles.clone(), &initial_keybinds);
         }
 
-        vec![WindowSpec::from_app("snapnote", app)]
+        vec![WindowSpec::from_app("blurb", app)]
     });
 }
