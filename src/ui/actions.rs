@@ -1,0 +1,695 @@
+//! Application state and non-blocking controllers for Blurb.
+//!
+//! All expensive disk & image work (PNG decode/encode, thumbnail downscaling,
+//! annotation baking, screenshot capture, directory stat walks) runs off the UI
+//! thread so animations and hotkeys stay zero-jank.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use rune::{
+    Align, AppHandle, ClipboardContent, ClipboardImage, OverlayHandle, OverlayPlacement, Pixels,
+    ScreenEdge, TextEdit, Tx,
+};
+
+use crate::imaging::{RgbaBuffer, png_dimensions, synthetic_demo_screen};
+use crate::model::{
+    FontPreset, HudDensity, HudPosition, StoreData, ToolKind, extract_hashtags,
+};
+use crate::platform::{
+    capture_region_to_png, copy_png_file_to_clipboard, frontmost_app_name,
+};
+use crate::storage::{
+    alloc_media_paths, delete_item_files, ensure_dirs, load_store, prune_expired_with_files,
+    save_store, storage_stats,
+};
+use crate::ui::annotate::AnnotateSession;
+use crate::ui::capture_overlay::CaptureOverlayState;
+use crate::ui::drawer::FilterTab;
+use crate::ui::notch::{NotchMode, NotchState};
+use crate::ui::settings::SettingsTab;
+use crate::ui::theme::ThemePreset;
+
+/// Lock-free shared handles set once at startup — eliminates re-entrant deadlocks.
+pub struct SharedHandles {
+    pub inbox: AppHandle<InboxState>,
+    pub notch: OverlayHandle<NotchState>,
+    pub capture: OverlayHandle<CaptureOverlayState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewScene {
+    None,
+    NotchIdle,
+    NotchHover,
+    NotchCaptured,
+    NotchNote,
+    NotchAgent,
+    CaptureOverlay,
+}
+
+pub struct InboxState {
+    pub theme: ThemePreset,
+    pub hud_position: HudPosition,
+    pub show_settings: bool,
+    pub settings_tab: SettingsTab,
+    pub store: StoreData,
+    pub filter: FilterTab,
+    pub quick_add: TextEdit,
+    pub thumbs: HashMap<u64, Pixels>,
+    pub thumbs_loading: HashSet<u64>,
+    /// Cached `(image_file_count, total_bytes)` — refreshed off-thread on mutations, never inside `view()`.
+    pub storage_stats: (usize, u64),
+    pub annotating: Option<AnnotateSession>,
+    pub banner: Option<String>,
+    pub handles: Arc<OnceLock<SharedHandles>>,
+    pub preview: PreviewScene,
+    pub preview_notch: Option<NotchState>,
+    pub preview_capture: Option<CaptureOverlayState>,
+}
+
+impl InboxState {
+    pub fn from_store(store: StoreData, handles: Arc<OnceLock<SharedHandles>>) -> Self {
+        let theme = ThemePreset::from_str(&store.theme);
+        let hud_position = store.hud_position;
+        Self {
+            theme,
+            hud_position,
+            show_settings: false,
+            settings_tab: SettingsTab::General,
+            store,
+            filter: FilterTab::Open,
+            quick_add: TextEdit::new(""),
+            thumbs: HashMap::new(),
+            thumbs_loading: HashSet::new(),
+            storage_stats: (0, 0),
+            annotating: None,
+            banner: None,
+            handles,
+            preview: PreviewScene::None,
+            preview_notch: None,
+            preview_capture: None,
+        }
+    }
+
+    pub fn reload_from_disk(&mut self) {
+        self.store = load_store();
+        self.hud_position = self.store.hud_position;
+        self.theme = ThemePreset::from_str(&self.store.theme);
+        self.refresh_thumbnails_async();
+        self.refresh_storage_stats_async();
+        sync_notch_open_count(&self.handles, self.store.open_count());
+    }
+
+    /// Evicts stale thumbnails for deleted/expired items and decodes any missing
+    /// thumbnails on a single background worker thread (never stalls the UI thread).
+    pub fn refresh_thumbnails_async(&mut self) {
+        let live_ids: HashSet<u64> = self.store.items.iter().map(|i| i.id).collect();
+        self.thumbs.retain(|id, _| live_ids.contains(id));
+        self.thumbs_loading.retain(|id| live_ids.contains(id));
+
+        let mut pending: Vec<(u64, String)> = Vec::new();
+        for item in &self.store.items {
+            if let Some(path) = &item.image_path
+                && !path.is_empty()
+                && !self.thumbs.contains_key(&item.id)
+                && !self.thumbs_loading.contains(&item.id)
+            {
+                self.thumbs_loading.insert(item.id);
+                pending.push((item.id, path.clone()));
+            }
+        }
+        if pending.is_empty() {
+            return;
+        }
+        let handles = self.handles.clone();
+        std::thread::spawn(move || {
+            for (id, path) in pending {
+                let decoded = RgbaBuffer::from_png_file(Path::new(&path))
+                    .ok()
+                    .map(|buf| {
+                        let thumb = buf.thumbnail(160, 112);
+                        let px = Pixels::new();
+                        px.set(thumb.width, thumb.height, thumb.data);
+                        px
+                    });
+                if let Some(h) = handles.get() {
+                    h.inbox.update(move |st, _| {
+                        st.thumbs_loading.remove(&id);
+                        if let Some(px) = decoded {
+                            st.thumbs.insert(id, px);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    /// Computes disk usage stats off the UI thread so `settings_view()` does zero filesystem I/O.
+    pub fn refresh_storage_stats_async(&self) {
+        let handles = self.handles.clone();
+        std::thread::spawn(move || {
+            let stats = storage_stats();
+            if let Some(h) = handles.get() {
+                h.inbox.update(move |st, _| st.storage_stats = stats);
+            }
+        });
+    }
+}
+
+pub fn hud_placement(pos: HudPosition) -> OverlayPlacement {
+    match pos {
+        HudPosition::Bottom => OverlayPlacement::Edge {
+            edge: ScreenEdge::Bottom,
+            margin: 26.0,
+            align: Align::Center,
+            inset: 0.0,
+        },
+        HudPosition::TopNotch => OverlayPlacement::Edge {
+            edge: ScreenEdge::Top,
+            margin: 42.0,
+            align: Align::Center,
+            inset: 0.0,
+        },
+    }
+}
+
+pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
+    s.theme = next;
+    s.store.theme = next.as_str().to_owned();
+    let _ = save_store(&s.store);
+    s.banner = Some(format!("Theme changed to {}", next.label()));
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.theme = next);
+    }
+}
+
+pub fn toggle_theme(s: &mut InboxState) {
+    set_theme(s, s.theme.next());
+}
+
+pub fn set_font(s: &mut InboxState, next: FontPreset) {
+    s.store.font = next;
+    let _ = save_store(&s.store);
+    s.banner = Some(format!("Font changed to {}", next.label()));
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.font = next);
+    }
+}
+
+pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
+    s.hud_position = next;
+    s.store.hud_position = next;
+    let _ = save_store(&s.store);
+    let label = next.label();
+    s.banner = Some(format!("HUD position set to {label}"));
+    if let Some(h) = s.handles.get() {
+        h.notch.set_placement(Some(hud_placement(next)));
+        h.notch.update(move |n, _| {
+            n.position = next;
+            n.show_toast(format!("HUD moved to {label}"), false, 1.6);
+        });
+        h.notch.fade_in(Duration::from_millis(140));
+    }
+}
+
+pub fn toggle_hud_position(s: &mut InboxState) {
+    set_hud_position(s, s.hud_position.toggle());
+}
+
+pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
+    s.store.hud_density = next;
+    let _ = save_store(&s.store);
+    s.banner = Some(format!("Post-capture HUD set to {}", next.label()));
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.density = next);
+    }
+}
+
+pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
+    s.store.auto_hide_secs = secs;
+    let _ = save_store(&s.store);
+    s.banner = Some(if secs == 0 {
+        "Post-capture HUD stays until dismissed".into()
+    } else {
+        format!("Auto-hide set to {secs}s")
+    });
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.auto_hide_secs = secs);
+    }
+}
+
+pub fn set_retention_days(s: &mut InboxState, days: u64) {
+    s.store.retention_days = days;
+    let pruned = prune_expired_with_files(&mut s.store);
+    let _ = save_store(&s.store);
+    if pruned > 0 {
+        s.refresh_thumbnails_async();
+    }
+    s.refresh_storage_stats_async();
+    sync_notch_open_count(&s.handles, s.store.open_count());
+    s.banner = Some(if days == 0 {
+        "Auto-delete disabled — keeping captures forever".into()
+    } else if pruned > 0 {
+        format!("Auto-delete set to {days} days · removed {pruned} expired")
+    } else {
+        format!("Auto-delete set to {days} days")
+    });
+}
+
+pub fn toggle_auto_copy(s: &mut InboxState) {
+    s.store.auto_copy = !s.store.auto_copy;
+    let _ = save_store(&s.store);
+    s.banner = Some(if s.store.auto_copy {
+        "Automatic clipboard copy enabled".into()
+    } else {
+        "Automatic clipboard copy disabled".into()
+    });
+}
+
+pub fn copy_mcp_config(s: &mut InboxState, tx: &mut Tx) {
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "snapnote".into());
+    let snippet = format!(
+        "{{\n  \"mcpServers\": {{\n    \"blurb\": {{\n      \"command\": \"{exe}\",\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
+    );
+    tx.copy_rich(ClipboardContent::new(snippet));
+    s.banner = Some("Copied MCP config to clipboard".into());
+}
+
+pub fn clear_completed_items(s: &mut InboxState) {
+    let before = s.store.items.len();
+    let mut done_ids = Vec::new();
+    for item in &s.store.items {
+        if item.is_todo && item.done {
+            done_ids.push(item.id);
+            delete_item_files(item);
+        }
+    }
+    s.store.items.retain(|i| !(i.is_todo && i.done));
+    for id in done_ids {
+        s.thumbs.remove(&id);
+    }
+    let removed = before.saturating_sub(s.store.items.len());
+    let _ = save_store(&s.store);
+    s.refresh_storage_stats_async();
+    sync_notch_open_count(&s.handles, s.store.open_count());
+    s.banner = Some(format!("Cleared {removed} completed items"));
+}
+
+fn sync_notch_open_count(handles: &Arc<OnceLock<SharedHandles>>, open_count: usize) {
+    if let Some(h) = handles.get() {
+        h.notch.update(move |n, _| n.open_todos = open_count);
+    }
+}
+
+/// Instant (<10ms) screen capture trigger: opens the prewarmed transparent GPU reticle immediately.
+pub fn trigger_screen_capture(handles: &Arc<OnceLock<SharedHandles>>) {
+    if let Some(h) = handles.get() {
+        h.notch.hide();
+        h.capture.update(|s, _| s.reset_for_live_capture());
+        h.capture.show();
+        h.capture.request_keys();
+    }
+    let handles_bg = handles.clone();
+    std::thread::spawn(move || {
+        if let Some(app_name) = frontmost_app_name()
+            && let Some(h) = handles_bg.get()
+        {
+            h.capture.update(move |s, _| s.source_app = Some(app_name));
+        }
+    });
+}
+
+/// Fast region capture on pointer release: hides overlay immediately, captures ONLY the
+/// selected screen rectangle via OS capture off-thread, copies directly to clipboard,
+/// and reveals the bottom-center (or top) HUD.
+pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
+    let rx = (s.display_origin.0 + rect[0]).round() as i32;
+    let ry = (s.display_origin.1 + rect[1]).round() as i32;
+    let rw = rect[2].round().max(1.0) as u32;
+    let rh = rect[3].round().max(1.0) as u32;
+    let source_app = s.source_app.clone();
+    let handles = s.handles.clone();
+
+    s.selection = None;
+    if let Some(h) = handles.get() {
+        h.capture.hide();
+    }
+
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(24));
+
+        let _ = ensure_dirs();
+        let mut store = load_store();
+        let auto_copy = store.auto_copy;
+        let auto_hide = store.auto_hide_secs as f64;
+        let id = store.next_id.max(1);
+        let (raw_path, exported_path) = alloc_media_paths(id);
+
+        let png_bytes = match capture_region_to_png(rx, ry, rw, rh, &exported_path) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                eprintln!("blurb capture error: {err}");
+                if let Some(h) = handles.get() {
+                    h.notch.update(move |n, _| n.show_toast(err, true, 4.0));
+                    h.notch.fade_in(Duration::from_millis(140));
+                }
+                return;
+            }
+        };
+
+        if auto_copy {
+            let clip_path = exported_path.clone();
+            std::thread::spawn(move || {
+                let _ = copy_png_file_to_clipboard(&clip_path);
+            });
+        }
+
+        // APFS clone / OS copy avoids duplicating multi-MB PNG bytes in RAM.
+        let copy_src = exported_path.clone();
+        let copy_dst = raw_path.clone();
+        std::thread::spawn(move || {
+            let _ = fs::copy(&copy_src, &copy_dst);
+        });
+
+        let (px_w, px_h) = png_dimensions(&png_bytes).unwrap_or((rw, rh));
+        let item = store.add_item(
+            String::new(),
+            Vec::new(),
+            source_app.clone(),
+            Some(exported_path.to_string_lossy().into_owned()),
+            Some(raw_path.to_string_lossy().into_owned()),
+            (px_w, px_h),
+            false,
+        );
+        let open_count = store.open_count();
+        let _ = save_store(&store);
+        let updated_stats = storage_stats();
+
+        let thumb_px = RgbaBuffer::from_png_bytes(&png_bytes).ok().map(|buf| {
+            let thumb = buf.thumbnail(160, 112);
+            let px = Pixels::new();
+            px.set(thumb.width, thumb.height, thumb.data);
+            px
+        });
+
+        let clip_img = if auto_copy {
+            ClipboardImage::from_png(png_bytes)
+        } else {
+            None
+        };
+
+        if let Some(h) = handles.get() {
+            let item_id = item.id;
+            let inbox_thumb = thumb_px.clone();
+            // Move the already-loaded `store` straight into InboxState — zero JSON re-read on main thread.
+            h.inbox.update(move |st, _| {
+                st.store = store;
+                st.storage_stats = updated_stats;
+                if let Some(t) = inbox_thumb {
+                    st.thumbs.insert(item_id, t);
+                }
+                st.banner = Some(if auto_copy {
+                    format!("Captured {px_w}×{px_h} · Copied to clipboard")
+                } else {
+                    format!("Captured {px_w}×{px_h}")
+                });
+            });
+
+            h.notch.update(move |n, tx| {
+                if let Some(img) = clip_img {
+                    tx.copy_rich(ClipboardContent::new("").with_image(img));
+                }
+                n.open_todos = open_count;
+                n.auto_hide_secs = auto_hide as u64;
+                n.last_capture_id = Some(item_id);
+                n.last_capture_dims = (px_w, px_h);
+                n.last_capture_app = source_app;
+                n.last_thumb = thumb_px;
+                n.mode = NotchMode::Captured;
+                n.schedule_auto_hide(auto_hide);
+            });
+            h.notch.fade_in(Duration::from_millis(140));
+            h.notch.request_keys();
+        }
+    });
+}
+
+pub fn save_note_from_notch(
+    handles: &Arc<OnceLock<SharedHandles>>,
+    attach_capture_id: Option<u64>,
+    blurb: String,
+) -> usize {
+    let mut store = load_store();
+    if let Some(id) = attach_capture_id
+        && let Some(item) = store.items.iter_mut().find(|i| i.id == id)
+    {
+        item.blurb = blurb.clone();
+        item.is_todo = true;
+        item.done = false;
+        for t in extract_hashtags(&blurb) {
+            if !item.tags.contains(&t) {
+                item.tags.push(t);
+            }
+        }
+    } else {
+        store.add_item(blurb, Vec::new(), Some("HUD".into()), None, None, (0, 0), true);
+    }
+    let open = store.open_count();
+    let _ = save_store(&store);
+    if let Some(h) = handles.get() {
+        h.inbox.update(move |st, _| {
+            st.store = store;
+            st.refresh_thumbnails_async();
+        });
+    }
+    open
+}
+
+pub fn promote_capture_to_todo(handles: &Arc<OnceLock<SharedHandles>>, id: u64) -> usize {
+    let mut store = load_store();
+    if let Some(item) = store.items.iter_mut().find(|i| i.id == id) {
+        item.is_todo = true;
+        item.done = false;
+    }
+    let open = store.open_count();
+    let _ = save_store(&store);
+    if let Some(h) = handles.get() {
+        h.inbox.update(move |st, _| {
+            st.store = store;
+            st.banner = Some("Added capture to To-Dos".into());
+        });
+    }
+    open
+}
+
+pub fn promote_item_in_inbox(s: &mut InboxState, id: u64) {
+    if let Some(item) = s.store.items.iter_mut().find(|i| i.id == id) {
+        item.is_todo = true;
+        item.done = false;
+    }
+    let _ = save_store(&s.store);
+    sync_notch_open_count(&s.handles, s.store.open_count());
+    s.banner = Some("Added capture to To-Dos".into());
+}
+
+pub fn open_inbox(handles: &Arc<OnceLock<SharedHandles>>) {
+    if let Some(h) = handles.get() {
+        h.inbox.update(|st, _| {
+            st.annotating = None;
+            st.show_settings = false;
+            st.reload_from_disk();
+        });
+        h.inbox.open();
+        h.inbox.focus();
+    }
+}
+
+pub fn open_settings(handles: &Arc<OnceLock<SharedHandles>>) {
+    if let Some(h) = handles.get() {
+        h.inbox.update(|st, _| {
+            st.annotating = None;
+            st.show_settings = true;
+            st.reload_from_disk();
+        });
+        h.inbox.open();
+        h.inbox.focus();
+    }
+}
+
+pub fn open_annotate_for_id(handles: &Arc<OnceLock<SharedHandles>>, id: u64) {
+    if let Some(h) = handles.get() {
+        h.inbox.update(move |st, _| {
+            st.show_settings = false;
+            st.reload_from_disk();
+            begin_annotate_in_inbox(st, id);
+        });
+        h.inbox.open();
+        h.inbox.focus();
+    }
+}
+
+pub fn begin_annotate_in_inbox(s: &mut InboxState, id: u64) {
+    let Some(item) = s.store.items.iter().find(|i| i.id == id).cloned() else {
+        return;
+    };
+    let path = item
+        .raw_image_path
+        .as_deref()
+        .or(item.image_path.as_deref())
+        .unwrap_or("");
+    let buf = if !path.is_empty() {
+        RgbaBuffer::from_png_file(Path::new(path)).ok()
+    } else {
+        None
+    };
+    let buf = buf.unwrap_or_else(|| synthetic_demo_screen(960, 600));
+    let px = Pixels::new();
+    px.set(buf.width, buf.height, buf.data);
+
+    let max_w = 660.0_f32;
+    let max_h = 360.0_f32;
+    let scale = (max_w / buf.width.max(1) as f32)
+        .min(max_h / buf.height.max(1) as f32)
+        .min(1.0);
+    let stage_size = (
+        (buf.width as f32 * scale).round().max(180.0),
+        (buf.height as f32 * scale).round().max(120.0),
+    );
+
+    s.show_settings = false;
+    s.annotating = Some(AnnotateSession {
+        item_id: item.id,
+        tool: ToolKind::Arrow,
+        annotations: item.annotations.clone(),
+        active_drag: None,
+        preview_pixels: px,
+        note: TextEdit::new(&item.blurb),
+        add_to_todo: item.is_todo,
+        stage_size,
+    });
+}
+
+/// Persists note/annotations immediately and bakes privacy blurs + PNG encoding +
+/// clipboard copy on a background thread so saving Retina captures never freezes the UI.
+pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
+    let Some(ann) = s.annotating.take() else {
+        return;
+    };
+    let Some(item) = s.store.items.iter_mut().find(|i| i.id == ann.item_id) else {
+        return;
+    };
+    item.blurb = ann.note.text.trim().to_owned();
+    item.is_todo = ann.add_to_todo || !item.blurb.is_empty();
+    item.annotations = ann.annotations.clone();
+    for t in extract_hashtags(&item.blurb) {
+        if !item.tags.contains(&t) {
+            item.tags.push(t);
+        }
+    }
+
+    let item_id = item.id;
+    let annotations = item.annotations.clone();
+    let raw_src = item
+        .raw_image_path
+        .clone()
+        .or_else(|| item.image_path.clone());
+    let export_dst = item.image_path.clone();
+
+    let _ = save_store(&s.store);
+    sync_notch_open_count(&s.handles, s.store.open_count());
+    s.banner = Some("Saved and copied to clipboard".into());
+
+    let handles = s.handles.clone();
+    if let (Some(src), Some(dst)) = (raw_src, export_dst) {
+        std::thread::spawn(move || {
+            if let Ok(raw_buf) = RgbaBuffer::from_png_file(Path::new(&src)) {
+                let baked = raw_buf.with_annotations(&annotations);
+                if let Ok(png) = baked.encode_png() {
+                    let _ = fs::write(&dst, &png);
+                    let clip_img = ClipboardImage::from_png(png);
+                    let _ = copy_png_file_to_clipboard(Path::new(&dst));
+                    let thumb = baked.thumbnail(160, 112);
+                    let px = Pixels::new();
+                    px.set(thumb.width, thumb.height, thumb.data);
+                    let updated_stats = storage_stats();
+
+                    if let Some(h) = handles.get() {
+                        h.inbox.update(move |st, tx| {
+                            if let Some(img) = clip_img {
+                                tx.copy_rich(ClipboardContent::new("").with_image(img));
+                            }
+                            st.thumbs.insert(item_id, px);
+                            st.storage_stats = updated_stats;
+                        });
+                        h.notch.update(|n, _| n.show_toast("Saved and copied", false, 1.8));
+                        h.notch.fade_in(Duration::from_millis(140));
+                    }
+                }
+            }
+        });
+    } else if let Some(h) = s.handles.get() {
+        h.notch.update(|n, _| n.show_toast("Saved", false, 1.8));
+        h.notch.fade_in(Duration::from_millis(140));
+    }
+}
+
+pub fn toggle_item_done(s: &mut InboxState, id: u64) {
+    if let Some(item) = s.store.items.iter_mut().find(|i| i.id == id) {
+        item.done = !item.done;
+    }
+    let _ = save_store(&s.store);
+    sync_notch_open_count(&s.handles, s.store.open_count());
+}
+
+pub fn delete_item(s: &mut InboxState, id: u64) {
+    if let Some(item) = s.store.items.iter().find(|i| i.id == id) {
+        delete_item_files(item);
+    }
+    s.store.items.retain(|i| i.id != id);
+    s.thumbs.remove(&id);
+    let _ = save_store(&s.store);
+    s.refresh_storage_stats_async();
+    sync_notch_open_count(&s.handles, s.store.open_count());
+}
+
+/// Copies an item's PNG image off the UI thread so large Retina files never hitch a frame.
+pub fn copy_item_image(s: &mut InboxState, id: u64, _tx: &mut Tx) {
+    let Some(path) = s
+        .store
+        .items
+        .iter()
+        .find(|i| i.id == id)
+        .and_then(|i| i.image_path.clone())
+    else {
+        return;
+    };
+    s.banner = Some("Copied to clipboard".into());
+    let handles = s.handles.clone();
+    std::thread::spawn(move || {
+        let clip_img = fs::read(&path).ok().and_then(ClipboardImage::from_png);
+        if let (Some(img), Some(h)) = (clip_img, handles.get()) {
+            h.inbox.update(move |_, tx| {
+                tx.copy_rich(ClipboardContent::new("").with_image(img));
+            });
+        }
+        let _ = copy_png_file_to_clipboard(Path::new(&path));
+    });
+}
+
+pub fn submit_inbox_quick_add(s: &mut InboxState) {
+    let text = s.quick_add.text.trim().to_owned();
+    if text.is_empty() {
+        return;
+    }
+    s.store
+        .add_item(text, Vec::new(), Some("Inbox".into()), None, None, (0, 0), true);
+    s.quick_add.clear();
+    let _ = save_store(&s.store);
+    sync_notch_open_count(&s.handles, s.store.open_count());
+}

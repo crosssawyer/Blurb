@@ -5,11 +5,11 @@ use rune::{
     TextStyle, Tx, canvas, col, el, row, text, text_input,
 };
 
-use crate::store::{Annotation, ToolKind};
-use crate::ui::InboxState;
+use crate::model::{Annotation, ToolKind};
+use crate::ui::actions::{InboxState, save_annotations_and_copy};
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow,
-    grain_overlay, h_seam, inset_recess, inset_top_light, style_primary_btn,
+    Palette, R_CARD, R_CTRL, ThemePreset, TypeScale, grain_overlay, h_seam, header_divider,
+    inset_recess, seg_button, seg_group, style_primary_btn,
 };
 
 pub struct AnnotateSession {
@@ -21,15 +21,6 @@ pub struct AnnotateSession {
     pub note: TextEdit,
     pub add_to_todo: bool,
     pub stage_size: (f32, f32),
-}
-
-fn tool_label(tool: ToolKind) -> &'static str {
-    match tool {
-        ToolKind::Arrow => "Arrow",
-        ToolKind::Rect => "Box",
-        ToolKind::Blur => "Blur",
-        ToolKind::Highlight => "Highlight",
-    }
 }
 
 fn draw_annotations_shape(
@@ -99,37 +90,18 @@ fn draw_annotations_shape(
 }
 
 fn tool_button(tool: ToolKind, active: bool, p: Palette, ty: TypeScale) -> El {
-    let label = tool_label(tool);
-    let mut b = row()
-        .key(tool.as_str())
-        .role("button")
-        .label(label)
-        .h(25.0)
-        .px(11.0)
-        .center()
-        .radius(5.0)
-        .continuous_corners()
-        .press_scale(0.97)
-        .motion(SPRING_SNAPPY)
-        .on_press(move |s: &mut InboxState| {
+    seg_button(
+        tool.as_str(),
+        tool.label(),
+        active,
+        11.0,
+        p,
+        ty,
+        move |s: &mut InboxState| {
             if let Some(ann) = &mut s.annotating {
                 ann.tool = tool;
             }
-        });
-    if active {
-        b = b
-            .fill(p.panel_bot)
-            .gradient(p.panel_top, p.panel_bot)
-            .border_gradient(1.0, p.border_top, p.border_bot)
-            .box_shadow(inset_top_light(p))
-            .box_shadow(button_contact_shadow(p));
-    } else {
-        b = b.fill(Color::TRANSPARENT).hover(p.surface_hover);
-    }
-    b.child(
-        text(label)
-            .font(ty.label)
-            .color(if active { p.text } else { p.text_secondary }),
+        },
     )
 }
 
@@ -142,17 +114,14 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
     let (sw, sh) = ann.stage_size;
     let side_w = (leading_inset + 76.0).max(150.0);
 
-    let tool_strip = row()
-        .padding(3.0)
-        .gap(2.0)
-        .radius(7.0)
-        .continuous_corners()
-        .fill(p.well)
-        .box_shadow(inset_recess(p))
-        .child(tool_button(ToolKind::Arrow, ann.tool == ToolKind::Arrow, p, ty))
-        .child(tool_button(ToolKind::Rect, ann.tool == ToolKind::Rect, p, ty))
-        .child(tool_button(ToolKind::Blur, ann.tool == ToolKind::Blur, p, ty))
-        .child(tool_button(ToolKind::Highlight, ann.tool == ToolKind::Highlight, p, ty));
+    let tool_strip = seg_group(
+        row()
+            .child(tool_button(ToolKind::Arrow, ann.tool == ToolKind::Arrow, p, ty))
+            .child(tool_button(ToolKind::Rect, ann.tool == ToolKind::Rect, p, ty))
+            .child(tool_button(ToolKind::Blur, ann.tool == ToolKind::Blur, p, ty))
+            .child(tool_button(ToolKind::Highlight, ann.tool == ToolKind::Highlight, p, ty)),
+        p,
+    );
 
     let hdr_hover = if s.theme == ThemePreset::MatteClay {
         Color::WHITE.alpha(0.14)
@@ -305,7 +274,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
             false
         })
         .on_submit(|s: &mut InboxState, tx: &mut Tx| {
-            crate::ui::save_annotations_and_copy(s, tx);
+            save_annotations_and_copy(s, tx);
         });
 
     let add_todo_on = ann.add_to_todo || !ann.note.text.trim().is_empty();
@@ -375,7 +344,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                 .center()
                 .press_scale(0.97)
                 .on_press(|s: &mut InboxState, tx: &mut Tx| {
-                    crate::ui::save_annotations_and_copy(s, tx);
+                    save_annotations_and_copy(s, tx);
                 })
                 .child(text("Save & Copy").font(ty.label).color(p.primary_text)),
             p,
@@ -386,15 +355,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
         .w_full()
         .h_full()
         .child(toolbar)
-        .child(
-            el().w_full()
-                .h(1.0)
-                .fill(if s.theme == ThemePreset::MatteClay {
-                    Color::WHITE.alpha(0.18)
-                } else {
-                    p.divider
-                }),
-        )
+        .child(header_divider(s.theme, p))
         .child(stage)
         .child(h_seam(p))
         .child(footer);

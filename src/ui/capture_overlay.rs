@@ -6,7 +6,7 @@ use rune::{
     Color, Cursor, Cx, El, Key, KeyEvent, Live, Phase, Pixels, SurfaceFit, Tx, col, el, row, text,
 };
 
-use crate::ui::SharedHandles;
+use crate::ui::actions::{SharedHandles, finish_region_capture};
 use crate::ui::theme::{
     R_CTRL, R_FRAME, SPRING_SNAPPY, ThemePreset, font_label_default, font_mono_default,
 };
@@ -88,7 +88,7 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
             s.selection = Some([x0, y0, w, h]);
             if drag.phase == Phase::Up {
                 if w >= 8.0 && h >= 8.0 {
-                    crate::ui::finish_region_capture(s, [x0, y0, w, h]);
+                    finish_region_capture(s, [x0, y0, w, h]);
                 } else {
                     s.selection = None;
                 }

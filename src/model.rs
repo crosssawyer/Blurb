@@ -1,16 +1,11 @@
-//! Local-first JSON store and Unix-socket IPC for SnapNote.
+//! Pure domain models and JSON serialization for Blurb.
 //!
-//! Stores notes, to-dos, and annotated/redacted screenshots under
-//! `~/.local/share/snapnote/` (or `$SNAPNOTE_DIR`) so both the Rune UI and
-//! CLI/MCP AI agents share one live, atomic source of truth.
+//! Zero filesystem or UI dependencies — all persistence and OS integration
+//! live in `storage`, `ipc`, and `platform`.
 
-use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune_json::{Value, parse_owned, to_string_pretty};
+use rune_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolKind {
@@ -123,7 +118,10 @@ impl CaptureItem {
     }
 
     pub fn relative_time(&self) -> String {
-        let now = unix_now();
+        self.relative_time_at(unix_now())
+    }
+
+    pub fn relative_time_at(&self, now: u64) -> String {
         let diff = now.saturating_sub(self.created_unix);
         if diff < 60 {
             "just now".into()
@@ -250,8 +248,8 @@ impl HudPosition {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Bottom => "BOTTOM",
-            Self::TopNotch => "NOTCH",
+            Self::Bottom => "Bottom",
+            Self::TopNotch => "Top",
         }
     }
 }
@@ -363,26 +361,25 @@ impl StoreData {
         self.items.iter().filter(|i| i.is_todo && i.done).count()
     }
 
-    /// Removes items (and their PNG files on disk) older than `self.retention_days`.
-    /// Returns the number of expired items removed. `retention_days == 0` disables pruning.
-    pub fn prune_expired(&mut self) -> usize {
+    /// Removes and returns items older than `self.retention_days` at timestamp `now`.
+    /// Returns an empty `Vec` when `retention_days == 0`.
+    pub fn take_expired_at(&mut self, now: u64) -> Vec<CaptureItem> {
         if self.retention_days == 0 {
-            return 0;
+            return Vec::new();
         }
-        let now = unix_now();
         let max_age_secs = self.retention_days.saturating_mul(86_400);
-        let before = self.items.len();
         let mut kept = Vec::with_capacity(self.items.len());
+        let mut expired = Vec::new();
         for item in self.items.drain(..) {
             let age = now.saturating_sub(item.created_unix);
             if item.created_unix > 0 && age > max_age_secs {
-                delete_item_files(&item);
+                expired.push(item);
             } else {
                 kept.push(item);
             }
         }
         self.items = kept;
-        before.saturating_sub(self.items.len())
+        expired
     }
 
     pub fn add_item(
@@ -494,161 +491,6 @@ impl StoreData {
     }
 }
 
-pub fn data_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("BLURB_DIR")
-        && !custom.trim().is_empty()
-    {
-        return PathBuf::from(custom);
-    }
-    if let Ok(custom) = std::env::var("SNAPNOTE_DIR")
-        && !custom.trim().is_empty()
-    {
-        return PathBuf::from(custom);
-    }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(home).join("Documents/Blurb")
-}
-
-pub fn media_dir() -> PathBuf {
-    data_dir().join("Screenshots")
-}
-
-pub fn store_path() -> PathBuf {
-    data_dir().join("notes.json")
-}
-
-pub fn socket_path() -> PathBuf {
-    if let Ok(custom) = std::env::var("BLURB_DIR")
-        && !custom.trim().is_empty()
-    {
-        return PathBuf::from(custom).join("blurb.sock");
-    }
-    if let Ok(custom) = std::env::var("SNAPNOTE_DIR")
-        && !custom.trim().is_empty()
-    {
-        return PathBuf::from(custom).join("blurb.sock");
-    }
-    PathBuf::from("/tmp/blurb-ipc.sock")
-}
-
-pub fn ensure_dirs() -> std::io::Result<()> {
-    fs::create_dir_all(media_dir())
-}
-
-/// Deletes exported and raw PNG files associated with an item (best-effort).
-pub fn delete_item_files(item: &CaptureItem) {
-    if let Some(p) = &item.image_path {
-        let _ = fs::remove_file(p);
-    }
-    if let Some(p) = &item.raw_image_path {
-        let _ = fs::remove_file(p);
-    }
-}
-
-/// Returns `(png_file_count, total_bytes)` currently stored in `~/Documents/Blurb/Screenshots`.
-pub fn storage_stats() -> (usize, u64) {
-    let Ok(entries) = fs::read_dir(media_dir()) else {
-        return (0, 0);
-    };
-    let mut count = 0usize;
-    let mut bytes = 0u64;
-    for entry in entries.flatten() {
-        if let Ok(meta) = entry.metadata()
-            && meta.is_file()
-        {
-            count += 1;
-            bytes = bytes.saturating_add(meta.len());
-        }
-    }
-    (count, bytes)
-}
-
-/// Formats a byte size cleanly for Settings (`1.4 MB`, `320 KB`, `0 KB`).
-pub fn format_bytes(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{} KB", bytes / 1024)
-    } else if bytes == 0 {
-        "0 KB".into()
-    } else {
-        "1 KB".into()
-    }
-}
-
-/// Opens `~/Documents/Blurb` in macOS Finder (ensuring the folder exists first).
-pub fn open_data_dir() {
-    let _ = ensure_dirs();
-    let dir = data_dir();
-    let _ = std::process::Command::new("open").arg(dir).spawn();
-}
-
-/// One-time migration from legacy `~/.local/share/snapnote/store.json` into `~/Documents/Blurb/`.
-fn migrate_legacy_store_if_needed() {
-    if std::env::var("BLURB_DIR").is_ok() || std::env::var("SNAPNOTE_DIR").is_ok() {
-        return;
-    }
-    if store_path().exists() {
-        return;
-    }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    let legacy_store = PathBuf::from(home).join(".local/share/snapnote/store.json");
-    let Ok(raw) = fs::read_to_string(&legacy_store) else {
-        return;
-    };
-    let Ok(val) = parse_owned(&raw) else {
-        return;
-    };
-    let mut data = StoreData::from_json(&val);
-    let _ = ensure_dirs();
-    for item in &mut data.items {
-        if let Some(old_img) = item.image_path.clone()
-            && let Some(name) = Path::new(&old_img).file_name()
-        {
-            let new_dst = media_dir().join(name);
-            if fs::copy(&old_img, &new_dst).is_ok() {
-                item.image_path = Some(new_dst.to_string_lossy().into_owned());
-            }
-        }
-        if let Some(old_raw) = item.raw_image_path.clone()
-            && let Some(name) = Path::new(&old_raw).file_name()
-        {
-            let new_dst = media_dir().join(name);
-            if fs::copy(&old_raw, &new_dst).is_ok() {
-                item.raw_image_path = Some(new_dst.to_string_lossy().into_owned());
-            }
-        }
-    }
-    let _ = save_store(&data);
-}
-
-pub fn load_store() -> StoreData {
-    migrate_legacy_store_if_needed();
-    let path = store_path();
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return StoreData::default();
-    };
-    let mut data = match parse_owned(&raw) {
-        Ok(val) => StoreData::from_json(&val),
-        Err(_) => StoreData::default(),
-    };
-    if data.prune_expired() > 0 {
-        let _ = save_store(&data);
-    }
-    data
-}
-
-pub fn save_store(data: &StoreData) -> std::io::Result<()> {
-    ensure_dirs()?;
-    let path = store_path();
-    let tmp = path.with_extension("json.tmp");
-    let json = to_string_pretty(&data.to_json())
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-    fs::write(&tmp, json.as_bytes())?;
-    fs::rename(&tmp, &path)?;
-    Ok(())
-}
-
 pub fn extract_hashtags(text: &str) -> Vec<String> {
     let mut tags = Vec::new();
     for word in text.split_whitespace() {
@@ -673,63 +515,76 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn alloc_media_paths(id: u64) -> (PathBuf, PathBuf) {
-    let dir = media_dir();
-    let raw = dir.join(format!("snap-{id}-raw.png"));
-    let exported = dir.join(format!("snap-{id}.png"));
-    (raw, exported)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Messages sent from CLI / MCP processes to the running SnapNote GUI via Unix socket.
-#[derive(Clone, Debug)]
-pub enum IpcCommand {
-    Reload,
-    Notify(String),
-    Snap,
-    QuickNote,
-    OpenInbox,
-}
-
-pub fn send_ipc(cmd: &str) {
-    let path = socket_path();
-    if let Ok(mut stream) = UnixStream::connect(&path) {
-        let _ = writeln!(stream, "{cmd}");
+    #[test]
+    fn extracts_unique_normalized_hashtags() {
+        let tags = extract_hashtags("Check #Rail, #EXEC-1, #rail and #hr_team!");
+        assert_eq!(tags, vec!["rail", "exec-1", "hr_team"]);
     }
-}
 
-pub fn spawn_ipc_listener(on_command: impl Fn(IpcCommand) + Send + 'static) {
-    let _ = ensure_dirs();
-    let path = socket_path();
-    let _ = fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else {
-        return;
-    };
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { break };
-            let reader = BufReader::new(stream);
-            for line in reader.lines().map_while(Result::ok) {
-                let trimmed = line.trim();
-                if trimmed == "reload" {
-                    on_command(IpcCommand::Reload);
-                } else if trimmed == "snap" {
-                    on_command(IpcCommand::Snap);
-                } else if trimmed == "note" {
-                    on_command(IpcCommand::QuickNote);
-                } else if trimmed == "inbox" {
-                    on_command(IpcCommand::OpenInbox);
-                } else if let Some(msg) = trimmed.strip_prefix("notify ") {
-                    on_command(IpcCommand::Notify(msg.to_owned()));
-                }
-            }
-        }
-    });
-}
+    #[test]
+    fn store_json_roundtrip_preserves_settings_and_items() {
+        let mut store = StoreData {
+            hud_position: HudPosition::TopNotch,
+            hud_density: HudDensity::Compact,
+            theme: "clay".into(),
+            font: FontPreset::SfMono,
+            auto_hide_secs: 10,
+            auto_copy: false,
+            retention_days: 30,
+            ..Default::default()
+        };
+        store.add_item(
+            "Verify corridor #rail".into(),
+            vec!["exec".into()],
+            Some("Chrome".into()),
+            Some("/tmp/a.png".into()),
+            Some("/tmp/a-raw.png".into()),
+            (800, 600),
+            true,
+        );
+        let round = StoreData::from_json(&store.to_json());
+        assert_eq!(round.hud_position, HudPosition::TopNotch);
+        assert_eq!(round.hud_density, HudDensity::Compact);
+        assert_eq!(round.theme, "clay");
+        assert_eq!(round.font, FontPreset::SfMono);
+        assert_eq!(round.auto_hide_secs, 10);
+        assert!(!round.auto_copy);
+        assert_eq!(round.retention_days, 30);
+        assert_eq!(round.items.len(), 1);
+        assert_eq!(round.items[0].tags, vec!["rail", "exec"]);
+    }
 
-pub fn copy_external_image_into_media(src: &Path, id: u64) -> std::io::Result<(PathBuf, PathBuf)> {
-    ensure_dirs()?;
-    let (raw, exported) = alloc_media_paths(id);
-    fs::copy(src, &raw)?;
-    fs::copy(src, &exported)?;
-    Ok((raw, exported))
+    #[test]
+    fn take_expired_prunes_only_old_items() {
+        let mut store = StoreData { retention_days: 7, ..Default::default() };
+        let now = 10_000_000u64;
+        let mut old = store.add_item("old".into(), vec![], None, None, None, (0, 0), true);
+        old.created_unix = now - 8 * 86_400;
+        store.items[0] = old;
+
+        let mut fresh = store.add_item("fresh".into(), vec![], None, None, None, (0, 0), true);
+        fresh.created_unix = now - 2 * 86_400;
+        store.items[0] = fresh;
+
+        let expired = store.take_expired_at(now);
+        assert_eq!(expired.len(), 1);
+        assert_eq!(expired[0].blurb, "old");
+        assert_eq!(store.items.len(), 1);
+        assert_eq!(store.items[0].blurb, "fresh");
+    }
+
+    #[test]
+    fn retention_zero_never_prunes() {
+        let mut store = StoreData { retention_days: 0, ..Default::default() };
+        let mut old = store.add_item("old".into(), vec![], None, None, None, (0, 0), true);
+        old.created_unix = 1;
+        store.items[0] = old;
+
+        assert!(store.take_expired_at(999_999_999).is_empty());
+        assert_eq!(store.items.len(), 1);
+    }
 }

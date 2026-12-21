@@ -12,9 +12,10 @@ use std::path::Path;
 
 use rune_json::{Value, parse_owned, to_string, to_string_pretty};
 
-use crate::capture::RgbaBuffer;
-use crate::store::{
-    copy_external_image_into_media, load_store, save_store, send_ipc,
+use crate::imaging::png_dimensions_from_file;
+use crate::ipc::send_ipc;
+use crate::storage::{
+    copy_external_image_into_media, delete_item_files, load_store, save_store,
 };
 
 /// Returns `true` if a CLI/MCP subcommand was handled (so the GUI should not launch).
@@ -118,9 +119,7 @@ fn cli_add(args: &[String]) {
     let (raw_path, img_path, dims) = if let Some(src) = image {
         match copy_external_image_into_media(Path::new(&src), next_id) {
             Ok((raw, exported)) => {
-                let dims = RgbaBuffer::from_png_file(&exported)
-                    .map(|b| (b.width, b.height))
-                    .unwrap_or((0, 0));
+                let dims = png_dimensions_from_file(&exported).unwrap_or((0, 0));
                 (
                     Some(raw.to_string_lossy().into_owned()),
                     Some(exported.to_string_lossy().into_owned()),
@@ -228,6 +227,9 @@ fn cli_remove(args: &[String]) {
     };
     let mut store = load_store();
     let before = store.items.len();
+    if let Some(item) = store.items.iter().find(|i| i.id == id) {
+        delete_item_files(item);
+    }
     store.items.retain(|i| i.id != id);
     if store.items.len() < before {
         let _ = save_store(&store);
@@ -385,9 +387,7 @@ fn call_mcp_tool(name: &str, args: &Value) -> Result<Value, String> {
                 if let Some(src) = obj_get(args, "image_path").and_then(Value::as_str) {
                     let (raw, exported) = copy_external_image_into_media(Path::new(src), next_id)
                         .map_err(|e| format!("Failed to attach image: {e}"))?;
-                    let dims = RgbaBuffer::from_png_file(&exported)
-                        .map(|b| (b.width, b.height))
-                        .unwrap_or((0, 0));
+                    let dims = png_dimensions_from_file(&exported).unwrap_or((0, 0));
                     (
                         Some(raw.to_string_lossy().into_owned()),
                         Some(exported.to_string_lossy().into_owned()),

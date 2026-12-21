@@ -7,9 +7,11 @@
 
 use std::sync::OnceLock;
 
-use rune::{Color, El, Family, Pixels, Shadow, Spring, SurfaceFit, TextStyle, color::hex, el, row, text};
+use rune::{
+    Color, El, Family, Pixels, Shadow, Spring, SurfaceFit, TextStyle, color::hex, el, row, text,
+};
 
-use crate::store::FontPreset;
+use crate::model::FontPreset;
 
 static GEIST_VARIABLE: &[u8] =
     include_bytes!("../../vendor/rune/www/public/fonts/geist.ttf");
@@ -465,4 +467,97 @@ pub fn v_seam(p: Palette, h: f32) -> El {
 
 pub fn h_seam(p: Palette) -> El {
     el().w_full().h(1.0).fill(p.divider)
+}
+
+/// Header hairline tuned for both Matte Clay (subtle light rim) and neutral themes.
+pub fn header_divider(theme: ThemePreset, p: Palette) -> El {
+    el().w_full().h(1.0).fill(if theme == ThemePreset::MatteClay {
+        Color::WHITE.alpha(0.18)
+    } else {
+        p.divider
+    })
+}
+
+/// Recessed well container for segmented controls (Settings pickers & Annotation toolbar).
+pub fn seg_group(e: El, p: Palette) -> El {
+    e.padding(3.0)
+        .gap(2.0)
+        .radius(7.0)
+        .continuous_corners()
+        .fill(p.well)
+        .box_shadow(inset_recess(p))
+}
+
+/// Tactile segmented control option shared by Settings and Annotate views.
+pub fn seg_button<S: 'static>(
+    key: &'static str,
+    label: &'static str,
+    active: bool,
+    px_pad: f32,
+    p: Palette,
+    ty: TypeScale,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    let mut b = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .h(25.0)
+        .px(px_pad)
+        .center()
+        .radius(5.0)
+        .continuous_corners()
+        .press_scale(0.97)
+        .motion(SPRING_SNAPPY)
+        .on_press(on_press);
+    if active {
+        b = b
+            .fill(p.panel_bot)
+            .gradient(p.panel_top, p.panel_bot)
+            .border_gradient(1.0, p.border_top, p.border_bot)
+            .box_shadow(inset_top_light(p))
+            .box_shadow(button_contact_shadow(p));
+    } else {
+        b = b.fill(Color::TRANSPARENT).hover(p.surface_hover);
+    }
+    b.child(
+        text(label)
+            .font(ty.label)
+            .color(if active { p.text } else { p.text_secondary }),
+    )
+}
+
+/// Dismissible bottom status banner shared by Inbox and Settings.
+pub fn banner_bar<S: 'static>(
+    dismiss_key: &'static str,
+    px_pad: f32,
+    msg: &str,
+    p: Palette,
+    ty: TypeScale,
+    on_dismiss: impl Fn(&mut S) + 'static,
+) -> El {
+    row()
+        .w_full()
+        .px(px_pad)
+        .py(8.0)
+        .center_y()
+        .justify_between()
+        .fill(p.panel_top)
+        .child(
+            text(msg.to_owned())
+                .font(ty.small)
+                .color(p.text_secondary)
+                .truncate(),
+        )
+        .child(
+            row()
+                .key(dismiss_key)
+                .role("button")
+                .px(6.0)
+                .py(2.0)
+                .radius(4.0)
+                .hover(p.surface)
+                .on_press(on_dismiss)
+                .child(text("×").font(ty.label).color(p.text_muted)),
+        )
 }

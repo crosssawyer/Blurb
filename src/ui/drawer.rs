@@ -4,12 +4,15 @@ use rune::{
     Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, row, text, text_input,
 };
 
-use crate::store::CaptureItem;
-use crate::ui::InboxState;
+use crate::model::CaptureItem;
+use crate::ui::actions::{
+    InboxState, begin_annotate_in_inbox, copy_item_image, delete_item, promote_item_in_inbox,
+    submit_inbox_quick_add, toggle_item_done, trigger_screen_capture,
+};
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow,
-    grain_overlay, h_seam, inset_recess, inset_top_light, style_card, style_primary_btn,
-    style_tactile_btn,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
+    button_contact_shadow, grain_overlay, h_seam, header_divider, inset_recess, inset_top_light,
+    style_card, style_primary_btn, style_tactile_btn,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -139,7 +142,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .press_scale(0.90)
             .motion(SPRING_SNAPPY)
             .on_press(move |s: &mut InboxState, _tx: &mut Tx| {
-                crate::ui::toggle_item_done(s, id);
+                toggle_item_done(s, id);
             })
             .children(done.then(|| {
                 text("✓")
@@ -219,7 +222,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .border(1.0, p.border)
             .press_scale(0.97)
             .on_press(move |s: &mut InboxState| {
-                crate::ui::begin_annotate_in_inbox(s, id);
+                begin_annotate_in_inbox(s, id);
             });
         let thumb_el = if let Some(px) = s.thumbs.get(&id) {
             thumb_box.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
@@ -245,7 +248,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                     .center()
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState| {
-                        crate::ui::promote_item_in_inbox(s, id);
+                        promote_item_in_inbox(s, id);
                     })
                     .child(text("+ To-Do").font(ty.small).color(p.text)),
                 p,
@@ -265,7 +268,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                     .hover(p.surface_hover)
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState, tx: &mut Tx| {
-                        crate::ui::copy_item_image(s, id, tx);
+                        copy_item_image(s, id, tx);
                     })
                     .child(text("Copy").font(ty.small).color(p.text_secondary)),
             )
@@ -280,7 +283,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                     .hover(p.surface_hover)
                     .press_scale(0.96)
                     .on_press(move |s: &mut InboxState| {
-                        crate::ui::begin_annotate_in_inbox(s, id);
+                        begin_annotate_in_inbox(s, id);
                     })
                     .child(text("Edit").font(ty.small).color(p.text_secondary)),
             );
@@ -295,7 +298,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .hover(p.surface_hover)
             .press_scale(0.92)
             .on_press(move |s: &mut InboxState| {
-                crate::ui::delete_item(s, id);
+                delete_item(s, id);
             })
             .child(text("×").font(TextStyle::new(14.0, 500.0)).color(p.text_muted)),
     );
@@ -340,6 +343,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .press_scale(0.97)
         .on_press(|s: &mut InboxState| {
             s.show_settings = true;
+            s.refresh_storage_stats_async();
         })
         .child(text("Settings").font(ty.label).color(p.header_muted));
 
@@ -352,7 +356,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .center()
             .press_scale(0.97)
             .on_press(|s: &mut InboxState| {
-                crate::ui::trigger_screen_capture(&s.handles);
+                trigger_screen_capture(&s.handles);
             })
             .child(text("Snap").font(ty.label).color(p.primary_text)),
         p,
@@ -396,7 +400,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             false
         })
         .on_submit(|s: &mut InboxState, _tx: &mut Tx| {
-            crate::ui::submit_inbox_quick_add(s);
+            submit_inbox_quick_add(s);
         });
 
     let add_bar = row()
@@ -461,15 +465,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .w_full()
         .h_full()
         .child(header)
-        .child(
-            el().w_full()
-                .h(1.0)
-                .fill(if s.theme == ThemePreset::MatteClay {
-                    Color::WHITE.alpha(0.18)
-                } else {
-                    p.divider
-                }),
-        )
+        .child(header_divider(s.theme, p))
         .child(
             col()
                 .w_full()
@@ -493,27 +489,11 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         );
 
     if let Some(msg) = &s.banner {
-        content = content.child(h_seam(p)).child(
-            row()
-                .w_full()
-                .px(16.0)
-                .py(8.0)
-                .center_y()
-                .justify_between()
-                .fill(p.panel_top)
-                .child(text(msg.clone()).font(ty.small).color(p.text_secondary).truncate())
-                .child(
-                    row()
-                        .key("dismiss-banner")
-                        .role("button")
-                        .px(6.0)
-                        .py(2.0)
-                        .radius(4.0)
-                        .hover(p.surface)
-                        .on_press(|s: &mut InboxState| s.banner = None)
-                        .child(text("×").font(ty.label).color(p.text_muted)),
-                ),
-        );
+        content = content
+            .child(h_seam(p))
+            .child(banner_bar("dismiss-banner", 16.0, msg, p, ty, |s: &mut InboxState| {
+                s.banner = None
+            }));
     }
 
     el().w_full()

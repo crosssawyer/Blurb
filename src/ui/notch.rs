@@ -1,15 +1,21 @@
 //! Centered, tactile floating HUD for Blurb (Bottom-Center by default, optional Top).
+//!
+//! Uses a single reusable `Condvar` deadline thread for auto-hide timers:
+//! zero idle CPU, zero thread-spawn churn on hover/toast events.
 
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rune::{
     Cx, El, Key, KeyEvent, Pixels, SurfaceFit, SystemMaterial, TextEdit, Transition, Tx, col, el,
     row, spacer, text, text_input,
 };
 
-use crate::store::{FontPreset, HudDensity, HudPosition};
-use crate::ui::SharedHandles;
+use crate::model::{FontPreset, HudDensity, HudPosition};
+use crate::ui::actions::{
+    SharedHandles, open_annotate_for_id, open_inbox, promote_capture_to_todo,
+    save_note_from_notch, trigger_screen_capture,
+};
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, R_FRAME, SPRING_NOTCH, SPRING_SNAPPY, ThemePreset, TypeScale,
     chassis_shadow_ambient, chassis_shadow_contact, grain_overlay, h_seam, inset_recess,
@@ -30,6 +36,70 @@ pub enum NotchMode {
     },
 }
 
+/// Reusable single-thread deadline timer (0% idle CPU, instant cancel/reschedule).
+struct AutoHideTimer {
+    slot: Arc<(Mutex<Option<(Instant, u64)>>, Condvar)>,
+}
+
+impl AutoHideTimer {
+    fn new(handles: Arc<OnceLock<SharedHandles>>) -> Self {
+        let slot = Arc::new((Mutex::new(None::<(Instant, u64)>), Condvar::new()));
+        let bg = slot.clone();
+        std::thread::spawn(move || {
+            let (lock, cvar) = &*bg;
+            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                match *guard {
+                    None => {
+                        guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                    }
+                    Some((deadline, token)) => {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            *guard = None;
+                            drop(guard);
+                            if let Some(h) = handles.get() {
+                                h.notch.update(move |n, _| {
+                                    if n.hide_gen == token
+                                        && !(n.hovered && matches!(n.mode, NotchMode::Captured))
+                                    {
+                                        n.collapse_to_idle();
+                                    }
+                                });
+                            }
+                            guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        } else {
+                            let (g, _) = cvar
+                                .wait_timeout(guard, deadline - now)
+                                .unwrap_or_else(|e| e.into_inner());
+                            guard = g;
+                        }
+                    }
+                }
+            }
+        });
+        Self { slot }
+    }
+
+    fn arm(&self, secs: f64, token: u64) {
+        let (lock, cvar) = &*self.slot;
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = if secs > 0.0 {
+            Some((Instant::now() + Duration::from_secs_f64(secs), token))
+        } else {
+            None
+        };
+        cvar.notify_one();
+    }
+
+    fn cancel(&self) {
+        let (lock, cvar) = &*self.slot;
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+        cvar.notify_one();
+    }
+}
+
 pub struct NotchState {
     pub theme: ThemePreset,
     pub font: FontPreset,
@@ -46,10 +116,42 @@ pub struct NotchState {
     pub auto_hide_secs: u64,
     pub hide_gen: u64,
     pub handles: Arc<OnceLock<SharedHandles>>,
+    timer: Option<AutoHideTimer>,
 }
 
 impl NotchState {
     pub fn new(
+        open_todos: usize,
+        theme: ThemePreset,
+        font: FontPreset,
+        position: HudPosition,
+        density: HudDensity,
+        auto_hide_secs: u64,
+        handles: Arc<OnceLock<SharedHandles>>,
+    ) -> Self {
+        let timer = Some(AutoHideTimer::new(handles.clone()));
+        Self {
+            theme,
+            font,
+            position,
+            density,
+            mode: NotchMode::Idle,
+            hovered: false,
+            open_todos,
+            last_capture_id: None,
+            last_capture_dims: (0, 0),
+            last_capture_app: None,
+            last_thumb: None,
+            note_input: TextEdit::new(""),
+            auto_hide_secs,
+            hide_gen: 0,
+            handles,
+            timer,
+        }
+    }
+
+    /// Lightweight constructor for headless `--snap` previews (spawns no background timer thread).
+    pub fn new_preview(
         open_todos: usize,
         theme: ThemePreset,
         font: FontPreset,
@@ -74,26 +176,22 @@ impl NotchState {
             auto_hide_secs,
             hide_gen: 0,
             handles,
+            timer: None,
         }
     }
 
     pub fn schedule_auto_hide(&mut self, secs: f64) {
         self.hide_gen = self.hide_gen.wrapping_add(1);
-        if secs <= 0.0 {
-            return;
+        if let Some(timer) = &self.timer {
+            timer.arm(secs, self.hide_gen);
         }
-        let token = self.hide_gen;
-        let handles = self.handles.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(secs));
-            if let Some(h) = handles.get() {
-                h.notch.update(move |n, _| {
-                    if n.hide_gen == token && !(n.hovered && matches!(n.mode, NotchMode::Captured)) {
-                        n.collapse_to_idle();
-                    }
-                });
-            }
-        });
+    }
+
+    pub fn cancel_auto_hide(&mut self) {
+        self.hide_gen = self.hide_gen.wrapping_add(1);
+        if let Some(timer) = &self.timer {
+            timer.cancel();
+        }
     }
 
     pub fn enter_note_composer(&mut self, attach_last_capture: bool) {
@@ -105,7 +203,7 @@ impl NotchState {
         self.note_input = TextEdit::new("");
         self.note_input.focused = true;
         self.mode = NotchMode::NoteComposer;
-        self.hide_gen = self.hide_gen.wrapping_add(1);
+        self.cancel_auto_hide();
         if let Some(h) = self.handles.get() {
             h.notch.request_keys();
         }
@@ -114,7 +212,7 @@ impl NotchState {
     pub fn collapse_to_idle(&mut self) {
         self.note_input.focused = false;
         self.mode = NotchMode::Idle;
-        self.hide_gen = self.hide_gen.wrapping_add(1);
+        self.cancel_auto_hide();
         if let Some(h) = self.handles.get() {
             h.notch.release_keys();
             h.notch.fade_out(Duration::from_millis(150));
@@ -134,10 +232,6 @@ impl NotchState {
     }
 }
 
-pub fn notch_poll(_s: &mut NotchState, _now: f64, _tx: &mut Tx) -> bool {
-    false
-}
-
 pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match s.mode {
         NotchMode::Captured => match &ev.key {
@@ -147,14 +241,14 @@ pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Key::Text(t) if t.eq_ignore_ascii_case("t") => {
                 if let Some(id) = s.last_capture_id {
-                    s.open_todos = crate::ui::promote_capture_to_todo(&s.handles, id);
+                    s.open_todos = promote_capture_to_todo(&s.handles, id);
                     s.show_toast("Added to To-Dos", false, 1.8);
                 }
                 true
             }
             Key::Text(t) if t.eq_ignore_ascii_case("a") => {
                 if let Some(id) = s.last_capture_id {
-                    crate::ui::open_annotate_for_id(&s.handles, id);
+                    open_annotate_for_id(&s.handles, id);
                     s.collapse_to_idle();
                 }
                 true
@@ -193,7 +287,7 @@ pub fn submit_notch_note(s: &mut NotchState, _tx: &mut Tx) {
         return;
     }
     let attach_id = s.last_capture_id;
-    let open_count = crate::ui::save_note_from_notch(&s.handles, attach_id, blurb);
+    let open_count = save_note_from_notch(&s.handles, attach_id, blurb);
     s.open_todos = open_count;
     s.note_input.clear();
     let msg = if attach_id.is_some() {
@@ -289,7 +383,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             .center()
             .transition(swap)
             .child(hover_segment("btn-snap", "Snap", p, ty, |s, _| {
-                crate::ui::trigger_screen_capture(&s.handles)
+                trigger_screen_capture(&s.handles)
             }))
             .child(v_seam(p, 16.0))
             .child(hover_segment("btn-note", "Note", p, ty, |s, _| {
@@ -297,7 +391,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
             }))
             .child(v_seam(p, 16.0))
             .child(hover_segment("btn-inbox", "Inbox", p, ty, |s, _| {
-                crate::ui::open_inbox(&s.handles);
+                open_inbox(&s.handles);
             })),
         NotchMode::Captured if s.density == HudDensity::Compact => row()
             .key("mode-captured-compact")
@@ -338,8 +432,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             .press_scale(0.95)
                             .on_press(|s: &mut NotchState| {
                                 if let Some(id) = s.last_capture_id {
-                                    s.open_todos =
-                                        crate::ui::promote_capture_to_todo(&s.handles, id);
+                                    s.open_todos = promote_capture_to_todo(&s.handles, id);
                                     s.show_toast("Added to To-Dos", false, 1.8);
                                 }
                             })
@@ -357,7 +450,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                             .press_scale(0.95)
                             .on_press(|s: &mut NotchState| {
                                 if let Some(id) = s.last_capture_id {
-                                    crate::ui::open_annotate_for_id(&s.handles, id);
+                                    open_annotate_for_id(&s.handles, id);
                                     s.collapse_to_idle();
                                 }
                             })
@@ -458,9 +551,8 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                                         .press_scale(0.97)
                                         .on_press(|s: &mut NotchState| {
                                             if let Some(id) = s.last_capture_id {
-                                                s.open_todos = crate::ui::promote_capture_to_todo(
-                                                    &s.handles, id,
-                                                );
+                                                s.open_todos =
+                                                    promote_capture_to_todo(&s.handles, id);
                                                 s.show_toast("Added to To-Dos", false, 1.8);
                                             }
                                         })
@@ -480,7 +572,7 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                                         .press_scale(0.97)
                                         .on_press(|s: &mut NotchState| {
                                             if let Some(id) = s.last_capture_id {
-                                                crate::ui::open_annotate_for_id(&s.handles, id);
+                                                open_annotate_for_id(&s.handles, id);
                                                 s.collapse_to_idle();
                                             }
                                         })
@@ -641,10 +733,8 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
                 NotchMode::Hover if !hovered => s.mode = NotchMode::Idle,
                 NotchMode::Captured => {
                     if hovered {
-                        // Pause auto-hide while choosing an option.
-                        s.hide_gen = s.hide_gen.wrapping_add(1);
+                        s.cancel_auto_hide();
                     } else if s.auto_hide_secs > 0 {
-                        // Resume auto-hide once the pointer leaves without picking an option.
                         s.schedule_auto_hide(s.auto_hide_secs as f64);
                     }
                 }
@@ -660,13 +750,8 @@ pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     }
 }
 
-/// Headless `--snap` scene wrapper matching the active theme palette and HUD anchor.
-pub fn notch_scene_backdrop(
-    notch: El,
-    _label: &str,
-    theme: ThemePreset,
-    _position: HudPosition,
-) -> El {
+/// Headless `--snap` scene wrapper matching the active theme palette.
+pub fn notch_scene_backdrop(notch: El, theme: ThemePreset) -> El {
     let p = theme.palette();
     el().w_full()
         .h_full()

@@ -1,10 +1,13 @@
-//! SnapNote — Native Rune GPU screenshot, privacy redaction, quick-note & agent-native to-do HUD.
+//! Blurb — Native Rune GPU screenshot, privacy redaction, quick-note & agent-native to-do HUD.
 
 #![forbid(unsafe_code)]
 
-mod capture;
+mod imaging;
+mod ipc;
 mod mcp;
-mod store;
+mod model;
+mod platform;
+mod storage;
 mod ui;
 
 fn main() {

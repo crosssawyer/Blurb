@@ -2,14 +2,16 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, spacer, text};
 
-use crate::store::{
-    FontPreset, HudDensity, HudPosition, data_dir, format_bytes, open_data_dir, storage_stats,
+use crate::model::{FontPreset, HudDensity, HudPosition};
+use crate::storage::{data_dir, format_bytes, open_data_dir};
+use crate::ui::actions::{
+    InboxState, clear_completed_items, copy_mcp_config, set_auto_hide_secs, set_font,
+    set_hud_density, set_hud_position, set_retention_days, set_theme, toggle_auto_copy,
 };
-use crate::ui::InboxState;
 use crate::ui::theme::{
-    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, button_contact_shadow,
-    grain_overlay, h_seam, inset_recess, inset_top_light, keycap, style_card, style_primary_btn,
-    style_tactile_btn,
+    Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
+    button_contact_shadow, grain_overlay, h_seam, inset_top_light, keycap, seg_button, seg_group,
+    style_card, style_primary_btn, style_tactile_btn,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,42 +62,7 @@ fn seg_option(
     ty: TypeScale,
     on_press: impl Fn(&mut InboxState) + 'static,
 ) -> El {
-    let mut b = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(25.0)
-        .px(10.0)
-        .center()
-        .radius(5.0)
-        .continuous_corners()
-        .press_scale(0.97)
-        .motion(SPRING_SNAPPY)
-        .on_press(on_press);
-    if active {
-        b = b
-            .fill(p.panel_bot)
-            .gradient(p.panel_top, p.panel_bot)
-            .border_gradient(1.0, p.border_top, p.border_bot)
-            .box_shadow(inset_top_light(p))
-            .box_shadow(button_contact_shadow(p));
-    } else {
-        b = b.fill(Color::TRANSPARENT).hover(p.surface_hover);
-    }
-    b.child(
-        text(label)
-            .font(ty.label)
-            .color(if active { p.text } else { p.text_secondary }),
-    )
-}
-
-fn seg_group(e: El, p: Palette) -> El {
-    e.padding(3.0)
-        .gap(2.0)
-        .radius(7.0)
-        .continuous_corners()
-        .fill(p.well)
-        .box_shadow(inset_recess(p))
+    seg_button(key, label, active, 10.0, p, ty, on_press)
 }
 
 fn setting_row(
@@ -196,7 +163,7 @@ fn theme_swatch_card(
         .continuous_corners()
         .press_scale(0.98)
         .motion(SPRING_SNAPPY)
-        .on_press(move |s: &mut InboxState| crate::ui::set_theme(s, preset));
+        .on_press(move |s: &mut InboxState| set_theme(s, preset));
 
     if active {
         card = card
@@ -241,7 +208,7 @@ fn font_option_card(
         .continuous_corners()
         .press_scale(0.98)
         .motion(SPRING_SNAPPY)
-        .on_press(move |s: &mut InboxState| crate::ui::set_font(s, preset));
+        .on_press(move |s: &mut InboxState| set_font(s, preset));
 
     if active {
         card = card
@@ -274,7 +241,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.hud_position == HudPosition::Bottom,
                 p,
                 ty,
-                |s| crate::ui::set_hud_position(s, HudPosition::Bottom),
+                |s| set_hud_position(s, HudPosition::Bottom),
             ))
             .child(seg_option(
                 "set-hud-notch",
@@ -282,7 +249,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.hud_position == HudPosition::TopNotch,
                 p,
                 ty,
-                |s| crate::ui::set_hud_position(s, HudPosition::TopNotch),
+                |s| set_hud_position(s, HudPosition::TopNotch),
             )),
         p,
     );
@@ -295,7 +262,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.hud_density == HudDensity::Standard,
                 p,
                 ty,
-                |s| crate::ui::set_hud_density(s, HudDensity::Standard),
+                |s| set_hud_density(s, HudDensity::Standard),
             ))
             .child(seg_option(
                 "set-hud-compact",
@@ -303,7 +270,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.hud_density == HudDensity::Compact,
                 p,
                 ty,
-                |s| crate::ui::set_hud_density(s, HudDensity::Compact),
+                |s| set_hud_density(s, HudDensity::Compact),
             )),
         p,
     );
@@ -316,7 +283,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.auto_hide_secs == 5,
                 p,
                 ty,
-                |s| crate::ui::set_auto_hide_secs(s, 5),
+                |s| set_auto_hide_secs(s, 5),
             ))
             .child(seg_option(
                 "set-delay-10",
@@ -324,7 +291,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.auto_hide_secs == 10,
                 p,
                 ty,
-                |s| crate::ui::set_auto_hide_secs(s, 10),
+                |s| set_auto_hide_secs(s, 10),
             ))
             .child(seg_option(
                 "set-delay-stay",
@@ -332,7 +299,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.auto_hide_secs == 0,
                 p,
                 ty,
-                |s| crate::ui::set_auto_hide_secs(s, 0),
+                |s| set_auto_hide_secs(s, 0),
             )),
         p,
     );
@@ -346,7 +313,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         .px(12.0)
         .center()
         .press_scale(0.97)
-        .on_press(|s: &mut InboxState| crate::ui::toggle_auto_copy(s))
+        .on_press(|s: &mut InboxState| toggle_auto_copy(s))
         .child(
             text(if auto_copy_on { "On" } else { "Off" })
                 .font(ty.label)
@@ -492,7 +459,7 @@ fn appearance_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
 
 fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
     let dir_str = data_dir().to_string_lossy().into_owned();
-    let (file_count, total_bytes) = storage_stats();
+    let (file_count, total_bytes) = s.storage_stats;
     let done_count = s.store.done_count();
 
     let retention_picker = seg_group(
@@ -503,7 +470,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.retention_days == 7,
                 p,
                 ty,
-                |s| crate::ui::set_retention_days(s, 7),
+                |s| set_retention_days(s, 7),
             ))
             .child(seg_option(
                 "set-ret-30",
@@ -511,7 +478,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.retention_days == 30,
                 p,
                 ty,
-                |s| crate::ui::set_retention_days(s, 30),
+                |s| set_retention_days(s, 30),
             ))
             .child(seg_option(
                 "set-ret-90",
@@ -519,7 +486,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.retention_days == 90,
                 p,
                 ty,
-                |s| crate::ui::set_retention_days(s, 90),
+                |s| set_retention_days(s, 90),
             ))
             .child(seg_option(
                 "set-ret-never",
@@ -527,7 +494,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 s.store.retention_days == 0,
                 p,
                 ty,
-                |s| crate::ui::set_retention_days(s, 0),
+                |s| set_retention_days(s, 0),
             )),
         p,
     );
@@ -618,7 +585,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                             .px(11.0)
                             .center()
                             .press_scale(0.97)
-                            .on_press(|s: &mut InboxState| crate::ui::clear_completed_items(s))
+                            .on_press(|s: &mut InboxState| clear_completed_items(s))
                             .child(
                                 text(if done_count > 0 {
                                     format!("Clear done ({done_count})")
@@ -674,7 +641,7 @@ fn integrations_pane(p: Palette, ty: TypeScale) -> El {
                         .center()
                         .press_scale(0.97)
                         .on_press(|s: &mut InboxState, tx: &mut Tx| {
-                            crate::ui::copy_mcp_config(s, tx)
+                            copy_mcp_config(s, tx)
                         })
                         .child(text("Copy JSON").font(ty.label).color(p.primary_text)),
                     p,
@@ -733,7 +700,12 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             .continuous_corners()
             .press_scale(0.98)
             .motion(SPRING_SNAPPY)
-            .on_press(move |s: &mut InboxState| s.settings_tab = tab);
+            .on_press(move |s: &mut InboxState| {
+                s.settings_tab = tab;
+                if tab == SettingsTab::Storage {
+                    s.refresh_storage_stats_async();
+                }
+            });
 
         if is_on {
             if is_clay {
@@ -863,27 +835,14 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
         );
 
     if let Some(msg) = &s.banner {
-        right_pane = right_pane.child(h_seam(p)).child(
-            row()
-                .w_full()
-                .px(20.0)
-                .py(8.0)
-                .center_y()
-                .justify_between()
-                .fill(p.panel_top)
-                .child(text(msg.clone()).font(ty.small).color(p.text_secondary).truncate())
-                .child(
-                    row()
-                        .key("dismiss-settings-banner")
-                        .role("button")
-                        .px(6.0)
-                        .py(2.0)
-                        .radius(4.0)
-                        .hover(p.surface)
-                        .on_press(|s: &mut InboxState| s.banner = None)
-                        .child(text("×").font(ty.label).color(p.text_muted)),
-                ),
-        );
+        right_pane = right_pane.child(h_seam(p)).child(banner_bar(
+            "dismiss-settings-banner",
+            20.0,
+            msg,
+            p,
+            ty,
+            |s: &mut InboxState| s.banner = None,
+        ));
     }
 
     el().key("settings-root")
