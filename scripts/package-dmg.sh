@@ -11,7 +11,13 @@ ARCH="$(uname -m)"
 DIST="$ROOT/dist"
 APP="$DIST/Blurb.app"
 DMG="$DIST/Blurb-v${VERSION}-macos-${ARCH}.dmg"
-SIGN_ID="${SIGN_IDENTITY:--}"
+if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+    SIGN_ID="$SIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"Blurb Dev"'; then
+    SIGN_ID="Blurb Dev"
+else
+    SIGN_ID="-"
+fi
 
 if [[ "${1:-}" != "--skip-build" ]]; then
     echo "Building release binary (blurb v${VERSION})..."

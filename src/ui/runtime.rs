@@ -405,9 +405,15 @@ pub fn run_gui() {
                 initial_keybinds.display(BindSlot::ToggleInbox),
             );
             if let Some(h) = handles.get() {
-                let ids = register_all_global_shortcuts(&h.inbox, &initial_keybinds);
+                let kb = initial_keybinds.clone();
+                let boot_handles = handles.clone();
+                // Register global shortcuts inside `inbox.update` so execution runs strictly
+                // AFTER Rune's event loop attaches `ShortcutsGuard` (calling `register_shortcut`
+                // before the loop starts returns `ShortcutError::NotRunning`).
                 h.inbox.update(move |st, _| {
-                    st.shortcut_ids = ids;
+                    if let Some(h) = boot_handles.get() {
+                        st.shortcut_ids = register_all_global_shortcuts(&h.inbox, &kb);
+                    }
                     st.refresh_thumbnails_async();
                     st.refresh_storage_stats_async();
                     st.check_updates_async(false);
