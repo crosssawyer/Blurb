@@ -6,12 +6,15 @@
 //!   2. Live-adjustable global shortcuts & post-capture HUD keys
 //!   3. Interactive hands-on Pull & Drop demo right inside the wizard
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use rune::{
     Color, Cursor, DragPayload, El, PayloadDragOutcome, PayloadHover, Pixels, Shadow, SurfaceFit,
-    Transition, col, el, row, spacer, text,
+    Transition, Tx, col, el, row, spacer, text,
 };
+
+use crate::imaging::RgbaBuffer;
 
 use crate::model::{BindSlot, HudDensity, HudPosition};
 use crate::platform::open_screen_recording_settings;
@@ -33,10 +36,12 @@ use crate::ui::theme::{
 pub const WIZARD_STEP_LABELS: [&str; 4] = ["Welcome", "Placement", "Shortcuts", "Try It"];
 
 /// Interactive state for Step 4's live hands-on Notch Pull & Drop playground.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct WizardDemoState {
     pub pulling: bool,
     pub dropped: bool,
+    pub dropped_thumb: Option<Pixels>,
+    pub dropped_name: Option<String>,
     pub drop_hovered: bool,
     pub shake_progress: Option<f32>,
     pub shake_gen: u64,
@@ -46,6 +51,8 @@ impl WizardDemoState {
     pub fn reset(&mut self) {
         self.pulling = false;
         self.dropped = false;
+        self.dropped_thumb = None;
+        self.dropped_name = None;
         self.drop_hovered = false;
         self.shake_progress = None;
     }
@@ -806,6 +813,13 @@ fn step_demo(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         p.well.alpha(0.75)
     };
 
+    let dropped_px = demo.dropped_thumb.as_ref().unwrap_or(&demo_px);
+    let dropped_title = demo
+        .dropped_name
+        .as_deref()
+        .map(|n| format!("Dropped {n}"))
+        .unwrap_or_else(|| "Dropped capture".into());
+
     let drop_inner: El = if demo.dropped {
         row()
             .w_full()
@@ -818,7 +832,7 @@ fn step_demo(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                     .continuous_corners()
                     .clip_rounded(4.0)
                     .border(1.0, p.border_strong)
-                    .child(el().w_full().h_full().pixels_fit(&demo_px, SurfaceFit::Fill)),
+                    .child(el().w_full().h_full().pixels_fit(dropped_px, SurfaceFit::Fill)),
             )
             .child(
                 col()
@@ -829,7 +843,7 @@ fn step_demo(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                             .gap(6.0)
                             .center_y()
                             .child(icon_check(11.0, p.accent))
-                            .child(text("Dropped capture").font(ty.body_medium).color(p.text)),
+                            .child(text(dropped_title).font(ty.body_medium).color(p.text).truncate()),
                     )
                     .child(
                         text("Works in Slack, Mail, GitHub, Keynote, Notes, and Finder.")
@@ -858,7 +872,7 @@ fn step_demo(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 text(if demo.drop_hovered {
                     "Release to drop screenshot"
                 } else {
-                    "Drop here to test — drag the thumbnail out of the notch above"
+                    "Drop here to test — works from this demo or your real notch"
                 })
                 .font(ty.body_medium)
                 .color(if demo.drop_hovered { p.text } else { p.text_secondary }),
@@ -875,14 +889,53 @@ fn step_demo(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         .fill(drop_fill)
         .border(if demo.drop_hovered { 1.5 } else { 1.0 }, drop_border)
         .motion(SPRING_SNAPPY)
-        .accepts_payload(|_: &InboxState, payload: &DragPayload| payload.is::<WizardDemoSnap>())
+        // Accept the in-wizard demo thumbnail drag AND in-app real notch drags
+        .accepts_payload(|_: &InboxState, payload: &DragPayload| {
+            payload.is::<WizardDemoSnap>() || payload.is::<String>()
+        })
         .on_payload_hover(|st: &mut InboxState, hover: &PayloadHover, _| {
             st.wizard_demo.drop_hovered = hover.over();
         })
-        .on_payload_drop(|st: &mut InboxState, _, _, _| {
+        .on_payload_drop(|st: &mut InboxState, payload, _, _| {
             st.wizard_demo.drop_hovered = false;
             st.wizard_demo.pulling = false;
             st.wizard_demo.dropped = true;
+            if let Some(path_str) = payload.downcast_ref::<String>() {
+                let path = PathBuf::from(path_str);
+                st.wizard_demo.dropped_name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned());
+                st.wizard_demo.dropped_thumb = RgbaBuffer::from_png_file(&path).ok().map(|buf| {
+                    let thumb = buf.thumbnail(160, 112);
+                    let px = Pixels::new();
+                    px.set(thumb.width, thumb.height, thumb.data);
+                    px
+                });
+            } else {
+                st.wizard_demo.dropped_thumb = None;
+                st.wizard_demo.dropped_name = None;
+            }
+            trigger_wizard_notch_shake(st);
+        })
+        // Also accept REAL OS file drags pulled straight down from the real MacBook notch!
+        .on_drop_hover(|st: &mut InboxState, over: bool, _: &mut Tx| {
+            st.wizard_demo.drop_hovered = over;
+        })
+        .on_drop_files(|st: &mut InboxState, files: &[PathBuf], _: &mut Tx| {
+            st.wizard_demo.drop_hovered = false;
+            st.wizard_demo.pulling = false;
+            st.wizard_demo.dropped = true;
+            if let Some(first) = files.first() {
+                st.wizard_demo.dropped_name = first
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned());
+                st.wizard_demo.dropped_thumb = RgbaBuffer::from_png_file(first).ok().map(|buf| {
+                    let thumb = buf.thumbnail(160, 112);
+                    let px = Pixels::new();
+                    px.set(thumb.width, thumb.height, thumb.data);
+                    px
+                });
+            }
             trigger_wizard_notch_shake(st);
         })
         .child(drop_inner);
@@ -1186,4 +1239,55 @@ pub fn onboarding_view(s: &InboxState, leading_inset: f32) -> El {
         .gradient(p.bg_top, p.bg_bot)
         .child(grain_overlay(p))
         .child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, OnceLock};
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn wizard_demo_drag_and_drop_works() {
+        let mut st = InboxState::from_store(Default::default(), Arc::new(OnceLock::new()));
+        st.show_onboarding = true;
+        st.onboarding_step = 3;
+        let mut rt = Runtime::new(st, |s, _| onboarding_view(s, 0.0), (720.0, 540.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let src = rt.find("wizard-demo-thumb").expect("thumb found");
+        let dst = rt.find("wizard-demo-dropzone").expect("dropzone found");
+        rt.pointer_move(src.0, src.1);
+        rt.pointer_down(src.0, src.1);
+        rt.frame(0.016);
+        rt.pointer_move(src.0, src.1 + 15.0);
+        rt.frame(0.032);
+        let pulling_mid = rt.state.wizard_demo.pulling;
+        rt.pointer_move(dst.0, dst.1);
+        rt.frame(0.048);
+        let hovered_dst = rt.state.wizard_demo.drop_hovered;
+        rt.pointer_up(dst.0, dst.1);
+        rt.frame(0.064);
+        assert!(
+            pulling_mid && hovered_dst && rt.state.wizard_demo.dropped,
+            "src={src:?} dst={dst:?} pulling_mid={pulling_mid} hovered_dst={hovered_dst} dropped={}",
+            rt.state.wizard_demo.dropped
+        );
+    }
+
+    #[test]
+    fn wizard_demo_accepts_external_os_file_drop() {
+        let mut st = InboxState::from_store(Default::default(), Arc::new(OnceLock::new()));
+        st.show_onboarding = true;
+        st.onboarding_step = 3;
+        let mut rt = Runtime::new(st, |s, _| onboarding_view(s, 0.0), (720.0, 540.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let dst = rt.find("wizard-demo-dropzone").expect("dropzone found");
+        rt.drag_files(vec![PathBuf::from("/tmp/capture-1.png")], Some(dst));
+        rt.frame(0.016);
+        assert!(rt.state.wizard_demo.drop_hovered);
+        rt.drop_files(vec![PathBuf::from("/tmp/capture-1.png")], Some(dst));
+        rt.frame(0.032);
+        assert!(rt.state.wizard_demo.dropped);
+        assert_eq!(rt.state.wizard_demo.dropped_name.as_deref(), Some("capture-1.png"));
+    }
 }
