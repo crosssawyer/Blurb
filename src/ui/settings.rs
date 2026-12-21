@@ -248,7 +248,7 @@ fn font_option_card(
     .child(text(detail).font(preview_ty.meta).color(p.text_muted))
 }
 
-fn position_preview_card(
+pub(crate) fn position_preview_card(
     key: &'static str,
     pos: HudPosition,
     active: bool,
@@ -558,6 +558,22 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         )
     };
 
+    let replay_wizard_btn = style_tactile_btn(
+        row()
+            .key("set-replay-wizard")
+            .role("button")
+            .h(28.0)
+            .px(11.0)
+            .center()
+            .press_scale(0.97)
+            .on_press(|s: &mut InboxState| {
+                s.show_settings = false;
+                s.open_onboarding();
+            })
+            .child(text("Replay").font(ty.small).color(p.text)),
+        p,
+    );
+
     let options_card = style_card(
         col()
             .w_full()
@@ -581,6 +597,14 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 "Copy automatically",
                 "Place captured regions straight onto clipboard",
                 copy_toggle,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Setup guide",
+                "Walk through placement, shortcuts, and drag demo",
+                replay_wizard_btn,
                 p,
                 ty,
             ))
@@ -860,7 +884,7 @@ fn storage_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
     col().w_full().gap(14.0).child(folder_card).child(cleanup_card)
 }
 
-fn bind_row(s: &InboxState, slot: BindSlot, p: Palette, ty: TypeScale) -> El {
+pub(crate) fn bind_row(s: &InboxState, slot: BindSlot, p: Palette, ty: TypeScale) -> El {
     let recording = s.recording_bind == Some(slot);
     let keys_label = if recording {
         "Press keys…".to_owned()

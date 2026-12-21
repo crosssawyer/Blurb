@@ -34,6 +34,31 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
         s.theme = ThemePreset::Charcoal;
         populate_demo_data(s);
     }),
+    ("wizard-1", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_onboarding = true;
+        s.onboarding_step = 0;
+    }),
+    ("wizard-2", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.hud_position = HudPosition::Notch;
+        s.show_onboarding = true;
+        s.onboarding_step = 1;
+    }),
+    ("wizard-3", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_onboarding = true;
+        s.onboarding_step = 2;
+    }),
+    ("wizard-4", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_onboarding = true;
+        s.onboarding_step = 3;
+    }),
     ("inbox-update", |s| {
         s.theme = ThemePreset::Charcoal;
         populate_demo_data(s);
@@ -188,6 +213,7 @@ fn populate_demo_data(s: &mut InboxState) {
     thumb_px.set(thumb_buf.width, thumb_buf.height, thumb_buf.data);
 
     let now = unix_now();
+    s.show_onboarding = false;
     s.storage_stats = (2, 428_032);
     s.store = StoreData {
         next_id: 5,
@@ -198,6 +224,7 @@ fn populate_demo_data(s: &mut InboxState) {
         auto_hide_secs: 5,
         auto_copy: true,
         retention_days: 7,
+        onboarding_done: true,
         keybinds: Keybinds::default(),
         items: vec![
             CaptureItem {

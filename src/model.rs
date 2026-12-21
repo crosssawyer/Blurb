@@ -566,6 +566,8 @@ pub struct StoreData {
     pub auto_copy: bool,
     /// Auto-delete items & screenshots older than this many days (`0` = keep forever).
     pub retention_days: u64,
+    /// Set to `true` once the user completes or skips the first-run Setup Wizard.
+    pub onboarding_done: bool,
     pub keybinds: Keybinds,
     pub items: Vec<CaptureItem>,
 }
@@ -581,6 +583,7 @@ impl Default for StoreData {
             auto_hide_secs: 5,
             auto_copy: true,
             retention_days: 7,
+            onboarding_done: false,
             keybinds: Keybinds::default(),
             items: Vec::new(),
         }
@@ -666,6 +669,7 @@ impl StoreData {
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
             ("auto_copy".into(), Value::Bool(self.auto_copy)),
             ("retention_days".into(), Value::Uint(self.retention_days)),
+            ("onboarding_done".into(), Value::Bool(self.onboarding_done)),
             ("keybinds".into(), self.keybinds.to_json()),
             (
                 "items".into(),
@@ -713,6 +717,9 @@ impl StoreData {
         let retention_days = get("retention_days")
             .and_then(Value::as_u64)
             .unwrap_or(7);
+        let onboarding_done = get("onboarding_done")
+            .and_then(Value::as_bool)
+            .unwrap_or(!items.is_empty());
         let keybinds = get("keybinds")
             .map(Keybinds::from_json)
             .unwrap_or_default();
@@ -725,6 +732,7 @@ impl StoreData {
             auto_hide_secs,
             auto_copy,
             retention_days,
+            onboarding_done,
             keybinds,
             items,
         }

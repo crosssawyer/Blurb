@@ -22,6 +22,7 @@ use crate::ui::annotate::annotate_view;
 use crate::ui::capture_overlay::{CaptureOverlayState, capture_on_key, capture_overlay_view};
 use crate::ui::drawer::drawer_view;
 use crate::ui::notch::{NOTCH_CANVAS, NotchState, notch_on_key, notch_view};
+use crate::ui::onboarding::onboarding_view;
 use crate::ui::previews::{PREVIEW_SCENES, render_preview_if_active};
 use crate::ui::settings::settings_view;
 use crate::ui::theme::{FAMILIES, FONTS, ThemePreset};
@@ -33,6 +34,8 @@ fn inbox_view(s: &InboxState, cx: &mut Cx<InboxState>) -> El {
     let leading_inset = cx.chrome_insets().leading;
     if s.annotating.is_some() {
         annotate_view(s, leading_inset)
+    } else if s.show_onboarding {
+        onboarding_view(s, leading_inset)
     } else if s.show_settings {
         settings_view(s, leading_inset)
     } else {
@@ -96,6 +99,10 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Command('q') => {
             tx.quit();
+            true
+        }
+        Key::Escape if s.show_onboarding => {
+            s.complete_onboarding();
             true
         }
         Key::Escape if s.show_settings => {
@@ -313,6 +320,7 @@ pub fn run_gui() {
 
         // Single disk read on boot — shared between InboxState and NotchState.
         let initial_store = load_store();
+        let start_open = start_open || !initial_store.onboarding_done;
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
         let initial_density = initial_store.hud_density;

@@ -31,6 +31,7 @@ use crate::ui::annotate::AnnotateSession;
 use crate::ui::capture_overlay::CaptureOverlayState;
 use crate::ui::drawer::FilterTab;
 use crate::ui::notch::{NotchMode, NotchState};
+use crate::ui::onboarding::WizardDemoState;
 use crate::ui::settings::SettingsTab;
 use crate::ui::theme::ThemePreset;
 use crate::updates::{ReleaseUpdate, check_latest_release};
@@ -56,6 +57,9 @@ pub enum PreviewScene {
 pub struct InboxState {
     pub theme: ThemePreset,
     pub hud_position: HudPosition,
+    pub show_onboarding: bool,
+    pub onboarding_step: usize,
+    pub wizard_demo: WizardDemoState,
     pub show_settings: bool,
     pub settings_tab: SettingsTab,
     pub recording_bind: Option<BindSlot>,
@@ -82,9 +86,13 @@ impl InboxState {
     pub fn from_store(store: StoreData, handles: Arc<OnceLock<SharedHandles>>) -> Self {
         let theme = ThemePreset::from_str(&store.theme);
         let hud_position = store.hud_position;
+        let show_onboarding = !store.onboarding_done;
         Self {
             theme,
             hud_position,
+            show_onboarding,
+            onboarding_step: 0,
+            wizard_demo: WizardDemoState::default(),
             show_settings: false,
             settings_tab: SettingsTab::General,
             recording_bind: None,
@@ -104,6 +112,20 @@ impl InboxState {
             preview_notch: None,
             preview_capture: None,
         }
+    }
+
+    pub fn open_onboarding(&mut self) {
+        self.recording_bind = None;
+        self.onboarding_step = 0;
+        self.wizard_demo.reset();
+        self.show_onboarding = true;
+    }
+
+    pub fn complete_onboarding(&mut self) {
+        self.recording_bind = None;
+        self.show_onboarding = false;
+        self.store.onboarding_done = true;
+        let _ = save_store(&self.store);
     }
 
     pub fn reload_from_disk(&mut self) {
@@ -236,7 +258,7 @@ pub fn hud_placement(pos: HudPosition) -> OverlayPlacement {
     }
 }
 
-fn demo_preview_thumb() -> Pixels {
+pub(crate) fn demo_preview_thumb() -> Pixels {
     static DEMO_THUMB: OnceLock<Pixels> = OnceLock::new();
     DEMO_THUMB
         .get_or_init(|| {

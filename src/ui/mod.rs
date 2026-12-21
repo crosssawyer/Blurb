@@ -6,6 +6,7 @@ pub mod capture_overlay;
 pub mod drawer;
 pub mod icons;
 pub mod notch;
+pub mod onboarding;
 pub mod previews;
 pub mod runtime;
 pub mod settings;
