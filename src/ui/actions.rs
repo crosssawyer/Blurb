@@ -170,7 +170,7 @@ pub fn hud_placement(pos: HudPosition) -> OverlayPlacement {
         },
         HudPosition::TopNotch => OverlayPlacement::Edge {
             edge: ScreenEdge::Top,
-            margin: 42.0,
+            margin: 0.0,
             align: Align::Center,
             inset: 0.0,
         },
@@ -204,13 +204,16 @@ pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
     s.hud_position = next;
     s.store.hud_position = next;
     let _ = save_store(&s.store);
-    let label = next.label();
-    s.banner = Some(format!("HUD position set to {label}"));
+    let msg = match next {
+        HudPosition::Bottom => "Preview floats at Bottom",
+        HudPosition::TopNotch => "Preview pops out from Notch",
+    };
+    s.banner = Some(msg.to_owned());
     if let Some(h) = s.handles.get() {
         h.notch.set_placement(Some(hud_placement(next)));
         h.notch.update(move |n, _| {
             n.position = next;
-            n.show_toast(format!("HUD moved to {label}"), false, 1.6);
+            n.show_toast(msg, false, 1.8);
         });
         h.notch.fade_in(Duration::from_millis(140));
     }

@@ -245,7 +245,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
             ))
             .child(seg_option(
                 "set-hud-notch",
-                "Top",
+                "Notch",
                 s.hud_position == HudPosition::TopNotch,
                 p,
                 ty,
@@ -329,8 +329,8 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         col()
             .w_full()
             .child(setting_row(
-                "HUD position",
-                "Where the capture bar appears",
+                "Preview position",
+                "Pop out from the MacBook notch or float at the bottom",
                 pos_picker,
                 p,
                 ty,

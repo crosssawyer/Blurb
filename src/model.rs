@@ -249,7 +249,50 @@ impl HudPosition {
     pub fn label(self) -> &'static str {
         match self {
             Self::Bottom => "Bottom",
-            Self::TopNotch => "Top",
+            Self::TopNotch => "Notch",
+        }
+    }
+}
+
+/// Measured physical MacBook camera-housing dimensions in logical points.
+/// Falls back cleanly to standard MacBook Pro proportions (`192 × 32`) on non-notch displays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NotchGeometry {
+    pub width: f32,
+    pub height: f32,
+    pub has_hardware_notch: bool,
+}
+
+impl Default for NotchGeometry {
+    fn default() -> Self {
+        Self {
+            width: 192.0,
+            height: 32.0,
+            has_hardware_notch: false,
+        }
+    }
+}
+
+impl NotchGeometry {
+    pub fn from_macos_areas(
+        safe_top: f32,
+        aux_left: Option<[f64; 4]>,
+        aux_right: Option<[f64; 4]>,
+    ) -> Self {
+        let has_hw = safe_top > 4.0 && aux_left.is_some() && aux_right.is_some();
+        let width = match (aux_left, aux_right) {
+            (Some(l), Some(r)) => ((r[0] - (l[0] + l[2])) as f32).clamp(160.0, 240.0),
+            _ => 192.0,
+        };
+        let height = if safe_top > 4.0 {
+            safe_top.clamp(28.0, 44.0)
+        } else {
+            32.0
+        };
+        Self {
+            width,
+            height,
+            has_hardware_notch: has_hw,
         }
     }
 }
@@ -586,5 +629,24 @@ mod tests {
 
         assert!(store.take_expired_at(999_999_999).is_empty());
         assert_eq!(store.items.len(), 1);
+    }
+
+    #[test]
+    fn computes_macbook_notch_geometry_from_auxiliary_areas() {
+        // 14-inch MacBook Pro (1512pt wide): left aux 660pt, right aux starts at 852pt => 192pt notch, 32pt tall.
+        let geom = NotchGeometry::from_macos_areas(
+            32.0,
+            Some([0.0, 0.0, 660.0, 32.0]),
+            Some([852.0, 0.0, 660.0, 32.0]),
+        );
+        assert!(geom.has_hardware_notch);
+        assert_eq!(geom.width, 192.0);
+        assert_eq!(geom.height, 32.0);
+
+        // External display without a notch falls back cleanly.
+        let fallback = NotchGeometry::from_macos_areas(0.0, None, None);
+        assert!(!fallback.has_hardware_notch);
+        assert_eq!(fallback.width, 192.0);
+        assert_eq!(fallback.height, 32.0);
     }
 }

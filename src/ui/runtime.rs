@@ -11,7 +11,7 @@ use rune::{
 };
 
 use crate::ipc::{IpcCommand, spawn_ipc_listener};
-use crate::model::ToolKind;
+use crate::model::{NotchGeometry, ToolKind};
 use crate::storage::load_store;
 use crate::ui::actions::{
     InboxState, SharedHandles, hud_placement, open_inbox, open_settings,
@@ -132,7 +132,7 @@ fn tray_menu() -> Vec<TrayItem> {
         TrayItem::action("inbox", "Open Blurb (⌥⇧T)"),
         TrayItem::action("settings", "Settings (⌘,)"),
         TrayItem::Separator,
-        TrayItem::action("hud-pos", "Toggle HUD Position (Bottom / Top)"),
+        TrayItem::action("hud-pos", "Toggle Preview Position (Bottom / Notch)"),
         TrayItem::action("theme", "Cycle Theme (Charcoal / Stone / Matte Clay)"),
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Blurb"),
@@ -223,19 +223,25 @@ pub fn run_gui() {
 
     rune::run_windows_with(RunOptions { accessory: !headless }, move |displays| {
         let handles = Arc::new(OnceLock::<SharedHandles>::new());
-        let (primary_origin, primary_logical, primary_scale) = displays
+        let (primary_origin, primary_logical, primary_scale, notch_geom) = displays
             .iter()
             .find(|d| d.primary)
             .or_else(|| displays.first())
             .map(|d| {
                 let scale = (d.scale as f32).max(1.0);
+                let geom = NotchGeometry::from_macos_areas(
+                    d.safe_area()[0],
+                    d.auxiliary_top_left_area(),
+                    d.auxiliary_top_right_area(),
+                );
                 (
                     (d.position.0 as f32 / scale, d.position.1 as f32 / scale),
                     (d.size.0 as f32 / scale, d.size.1 as f32 / scale),
                     scale,
+                    geom,
                 )
             })
-            .unwrap_or(((0.0, 0.0), (1440.0, 900.0), 2.0));
+            .unwrap_or(((0.0, 0.0), (1440.0, 900.0), 2.0, NotchGeometry::default()));
 
         // Single disk read on boot — shared between InboxState and NotchState.
         let initial_store = load_store();
@@ -314,6 +320,7 @@ pub fn run_gui() {
                 initial_pos,
                 initial_density,
                 initial_auto_hide,
+                notch_geom,
                 handles.clone(),
             ),
         );

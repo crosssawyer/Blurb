@@ -3,15 +3,21 @@
 //! Kept isolated from production runtime & state modules so visual testing
 //! never bloats or complicates live code paths.
 
-use rune::{Color, El, Pixels, SurfaceFit, SystemMaterial, TextEdit, col, el, row, spacer, text};
+use rune::{
+    Color, El, Pixels, Shadow, SurfaceFit, SystemMaterial, TextEdit, col, el, row, spacer, text,
+};
 
 use crate::imaging::synthetic_demo_screen;
 use crate::model::{
-    Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, StoreData, ToolKind, unix_now,
+    Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, NotchGeometry, StoreData,
+    ToolKind, unix_now,
 };
 use crate::ui::actions::{InboxState, PreviewScene, begin_annotate_in_inbox};
 use crate::ui::capture_overlay::CaptureOverlayState;
-use crate::ui::notch::{NotchMode, NotchState, notch_dimensions, notch_scene_backdrop};
+use crate::ui::notch::{
+    NotchMode, NotchState, notch_dimensions, notch_ear, notch_popout_dimensions,
+    notch_scene_backdrop,
+};
 use crate::ui::settings::SettingsTab;
 use crate::ui::theme::{
     R_CARD, R_CTRL, R_FRAME, ThemePreset, TypeScale, chassis_shadow_ambient,
@@ -64,22 +70,32 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
         s.settings_tab = SettingsTab::Appearance;
     }),
     ("notch-idle", |s| {
-        setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Charcoal, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
     }),
     ("notch-hover", |s| {
-        setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Charcoal, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchHover, NotchMode::Hover, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
     }),
     ("notch-captured", |s| {
-        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
     }),
     ("notch-captured-compact", |s| {
-        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudDensity::Compact)
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Compact)
     }),
     ("notch-captured-clay", |s| {
-        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::MatteClay, HudDensity::Compact)
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::MatteClay, HudPosition::Bottom, HudDensity::Compact)
+    }),
+    // Authentic MacBook hardware Notch Pop-Out scenes
+    ("notch-popout", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Standard)
+    }),
+    ("notch-popout-compact", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Compact)
+    }),
+    ("notch-popout-note", |s| {
+        setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Standard)
     }),
     ("notch-note", |s| {
-        setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
     }),
     ("notch-agent", |s| {
         setup_notch_scene(
@@ -90,6 +106,7 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
                 is_agent: true,
             },
             ThemePreset::Charcoal,
+            HudPosition::TopNotch,
             HudDensity::Standard,
         )
     }),
@@ -125,8 +142,12 @@ pub fn render_preview_if_active(s: &InboxState) -> Option<El> {
         | PreviewScene::NotchCaptured
         | PreviewScene::NotchNote
         | PreviewScene::NotchAgent => s.preview_notch.as_ref().map(|ns| {
-            let pill = render_notch_preview(ns);
-            notch_scene_backdrop(pill, ns.theme)
+            let pill = if ns.position == HudPosition::TopNotch {
+                render_notch_popout_preview(ns)
+            } else {
+                render_floating_preview(ns)
+            };
+            notch_scene_backdrop(pill, ns.theme, ns.position, ns.geom)
         }),
         PreviewScene::CaptureOverlay => s.preview_capture.as_ref().map(render_capture_preview),
         PreviewScene::None => None,
@@ -222,6 +243,7 @@ fn setup_notch_scene(
     scene: PreviewScene,
     mode: NotchMode,
     theme: ThemePreset,
+    position: HudPosition,
     density: HudDensity,
 ) {
     let demo = synthetic_demo_screen(960, 600);
@@ -229,19 +251,26 @@ fn setup_notch_scene(
     let px = Pixels::new();
     px.set(thumb.width, thumb.height, thumb.data);
 
+    let geom = NotchGeometry {
+        width: 192.0,
+        height: 32.0,
+        has_hardware_notch: true,
+    };
+
     let mut ns = NotchState::new_preview(
         3,
         theme,
         FontPreset::GeistSf,
-        HudPosition::Bottom,
+        position,
         density,
         5,
+        geom,
         s.handles.clone(),
     );
     ns.mode = mode;
     ns.last_capture_id = Some(4);
     ns.last_capture_dims = (840, 520);
-    ns.last_capture_app = Some("Herzog Rail Monitor".into());
+    ns.last_capture_app = Some("Chrome".into());
     ns.last_thumb = Some(px);
     ns.note_input = TextEdit::new("Follow up on PTC telemetry spike at MP 142 #rail #exec");
     s.theme = theme;
@@ -249,7 +278,241 @@ fn setup_notch_scene(
     s.preview_notch = Some(ns);
 }
 
-fn render_notch_preview(ns: &NotchState) -> El {
+fn render_notch_popout_preview(ns: &NotchState) -> El {
+    let p = ThemePreset::Charcoal.palette();
+    let ty = TypeScale::for_font(ns.font);
+    let nw = ns.geom.width;
+    let nh = ns.geom.height;
+    let (w, h, r_bot) = notch_popout_dimensions(&ns.mode, ns.density, ns.geom);
+
+    let thumb = |tw: f32, th: f32| {
+        let base = el()
+            .size(tw, th)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
+            .fill(p.well)
+            .border(1.0, p.border);
+        if let Some(px) = &ns.last_thumb {
+            base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
+        } else {
+            base
+        }
+    };
+
+    // Subtle faint camera lens dot ONLY in headless preview so you can verify camera clearance visually!
+    let camera_gap = row()
+        .w(nw)
+        .h(nh)
+        .center()
+        .child(
+            el().size(7.0, 7.0)
+                .radius(3.5)
+                .fill(Color::WHITE.alpha(0.08))
+                .border(1.0, Color::WHITE.alpha(0.14)),
+        );
+
+    let inner = match &ns.mode {
+        NotchMode::Captured if ns.density == HudDensity::Compact => row()
+            .w_full()
+            .h_full()
+            .px(12.0)
+            .center_y()
+            .child(
+                row()
+                    .grow(1.0)
+                    .center_y()
+                    .gap(8.0)
+                    .child(thumb(26.0, 19.0))
+                    .child(text("Copied").font(ty.label).color(p.text)),
+            )
+            .child(camera_gap)
+            .child(
+                row()
+                    .grow(1.0)
+                    .justify_end()
+                    .center_y()
+                    .gap(5.0)
+                    .child(style_primary_btn(
+                        row().size(22.0, 22.0).center()
+                            .child(text("N").font(ty.small).color(p.primary_text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row().size(22.0, 22.0).center()
+                            .child(text("T").font(ty.small).color(p.text)),
+                        p,
+                    ))
+                    .child(style_tactile_btn(
+                        row().size(22.0, 22.0).center()
+                            .child(text("A").font(ty.small).color(p.text)),
+                        p,
+                    ))
+                    .child(
+                        row().size(18.0, 22.0).center()
+                            .child(text("×").font(ty.label).color(p.text_muted)),
+                    ),
+            ),
+        NotchMode::Captured => col()
+            .w_full()
+            .h_full()
+            .child(
+                row()
+                    .w_full()
+                    .h(nh)
+                    .px(16.0)
+                    .center_y()
+                    .child(row().grow(1.0).center_y().child(text("Copied").font(ty.label).color(p.text)))
+                    .child(camera_gap)
+                    .child(
+                        row()
+                            .grow(1.0)
+                            .justify_end()
+                            .center_y()
+                            .gap(6.0)
+                            .child(text("840×520").font(ty.meta).color(p.text_muted))
+                            .child(text("×").font(ty.label).color(p.text_muted)),
+                    ),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .px(16.0)
+                    .pt(4.0)
+                    .pb(14.0)
+                    .gap(14.0)
+                    .center_y()
+                    .child(thumb(72.0, 52.0))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .h_fit()
+                            .items_center()
+                            .justify_center()
+                            .gap(8.0)
+                            .child(text("Captured from Chrome").font(ty.meta).color(p.text_secondary))
+                            .child(
+                                row()
+                                    .gap(7.0)
+                                    .center()
+                                    .child(style_primary_btn(
+                                        row().h(26.0).px(10.0).gap(5.0).center()
+                                            .child(text("Note").font(ty.small).color(p.primary_text))
+                                            .child(text("N").font(ty.small).color(p.primary_text.alpha(0.72))),
+                                        p,
+                                    ))
+                                    .child(style_tactile_btn(
+                                        row().h(26.0).px(10.0).gap(5.0).center()
+                                            .child(text("To-Do").font(ty.small).color(p.text))
+                                            .child(text("T").font(ty.small).color(p.text_muted)),
+                                        p,
+                                    ))
+                                    .child(style_tactile_btn(
+                                        row().h(26.0).px(10.0).gap(5.0).center()
+                                            .child(text("Annotate").font(ty.small).color(p.text))
+                                            .child(text("A").font(ty.small).color(p.text_muted)),
+                                        p,
+                                    )),
+                            ),
+                    ),
+            ),
+        NotchMode::NoteComposer => col()
+            .w_full()
+            .h_full()
+            .child(
+                row()
+                    .w_full()
+                    .h(nh)
+                    .px(16.0)
+                    .center_y()
+                    .child(row().grow(1.0).center_y().child(text("Add Note").font(ty.label).color(p.text)))
+                    .child(camera_gap)
+                    .child(row().grow(1.0).justify_end().center_y().child(keycap("Esc", p, ty))),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .pt(6.0)
+                    .gap(12.0)
+                    .center_y()
+                    .child(thumb(62.0, 44.0))
+                    .child(
+                        row()
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0)
+                            .h(36.0)
+                            .px(11.0)
+                            .center_y()
+                            .radius(R_CARD - 1.0)
+                            .continuous_corners()
+                            .fill(p.well)
+                            .border(1.0, p.border_strong)
+                            .box_shadow(inset_recess(p))
+                            .child(text(&ns.note_input.text).font(ty.body).color(p.text).truncate()),
+                    ),
+            )
+            .child(spacer())
+            .child(
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .pb(12.0)
+                    .center_y()
+                    .gap(8.0)
+                    .child(spacer())
+                    .child(
+                        row().h(26.0).px(10.0).center().radius(R_CTRL)
+                            .child(text("Cancel").font(ty.label).color(p.text_secondary)),
+                    )
+                    .child(style_primary_btn(
+                        row().h(26.0).px(13.0).center()
+                            .child(text("Save").font(ty.label).color(p.primary_text)),
+                        p,
+                    )),
+            ),
+        NotchMode::Toast { message, .. } => col()
+            .w_full()
+            .h_full()
+            .child(row().w_full().h(nh).center().child(camera_gap))
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .px(18.0)
+                    .pb(6.0)
+                    .center()
+                    .child(text(message.clone()).font(ty.body_medium).color(p.text).truncate()),
+            ),
+        _ => el().w_full().h_full(),
+    };
+
+    let body = el()
+        .size(w, h)
+        .corners([0.0, 0.0, r_bot, r_bot])
+        .continuous_corners()
+        .clip_corners([0.0, 0.0, r_bot, r_bot])
+        .fill(Color::BLACK)
+        .border_sides([0.0, 1.0, 1.0, 1.0], Color::WHITE.alpha(0.08))
+        .box_shadow(Shadow::core_animation(0.0, 10.0, 24.0, Color::BLACK.alpha(0.45)))
+        .child(inner);
+
+    col()
+        .w_full()
+        .grow(1.0)
+        .items_center()
+        .child(
+            row()
+                .items_start()
+                .child(notch_ear(true))
+                .child(body)
+                .child(notch_ear(false)),
+        )
+}
+
+fn render_floating_preview(ns: &NotchState) -> El {
     let p = ns.theme.palette();
     let ty = TypeScale::for_font(ns.font);
     let (w, h) = notch_dimensions(&ns.mode, ns.density);
@@ -405,7 +668,6 @@ fn render_notch_preview(ns: &NotchState) -> El {
             .child(text(message.clone()).font(ty.body_medium).color(p.text).truncate()),
     };
 
-    let outer = col().w_full().grow(1.0).items_center();
     let card = el()
         .size(w, h)
         .radius(R_FRAME)
@@ -425,10 +687,13 @@ fn render_notch_preview(ns: &NotchState) -> El {
                 .box_shadow(inset_top_light(p))
                 .child(inner),
         );
-    match ns.position {
-        HudPosition::Bottom => outer.justify_end().pb(28.0).child(card),
-        HudPosition::TopNotch => outer.pt(32.0).child(card),
-    }
+    col()
+        .w_full()
+        .grow(1.0)
+        .items_center()
+        .justify_end()
+        .pb(28.0)
+        .child(card)
 }
 
 fn render_capture_preview(cs: &CaptureOverlayState) -> El {
