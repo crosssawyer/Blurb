@@ -1,28 +1,28 @@
-//! SnapNote Industrial Design System — inspired by Raptor 3 machined graphite,
-//! Streamline Moderne brushed stainless steel, Starship ignition vermilion, and Hex.
+//! Minimalist design system for Blurb.
 //!
-//! Ships two complete, live-switchable themes:
-//! - `ThemePreset::Raptor`    — matte machined dark graphite + single vermilion signal accent
-//! - `ThemePreset::Stainless` — brushed light aluminum + streamline diner vermilion trim
+//! Two quiet, high-craft themes (`Dark` graphite and `Light` neutral) with crisp
+//! geometry, natural Inter typography, and a single restrained accent color.
 
 use rune::{Color, El, Shadow, Spring, TextStyle, color::hex, el, row, text};
 
-static INTER_VARIABLE: &[u8] = include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/InterVariable.ttf");
-static IBM_PLEX_MONO_REG: &[u8] = include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf");
-static IBM_PLEX_MONO_MED: &[u8] = include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf");
+static INTER_VARIABLE: &[u8] =
+    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/InterVariable.ttf");
+static IBM_PLEX_MONO_REG: &[u8] =
+    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf");
+static IBM_PLEX_MONO_MED: &[u8] =
+    include_bytes!("../../vendor/rune/themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf");
 
 pub const FONTS: &[&[u8]] = &[INTER_VARIABLE, IBM_PLEX_MONO_REG, IBM_PLEX_MONO_MED];
 pub const FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
 
-/// Crisp, responsive hardware-like springs (tight bounce, zero mushiness).
-pub const SPRING_NOTCH: Spring = Spring::new(0.32, 0.20);
-pub const SPRING_SNAPPY: Spring = Spring::new(0.24, 0.14);
-pub const SPRING_GENTLE: Spring = Spring::new(0.40, 0.12);
+/// Snappy, quiet springs.
+pub const SPRING_NOTCH: Spring = Spring::new(0.30, 0.22);
+pub const SPRING_SNAPPY: Spring = Spring::new(0.22, 0.16);
 
-/// Boxy architectural corner radii.
-pub const R_FRAME: f32 = 6.0;
-pub const R_CARD: f32 = 4.0;
-pub const R_CTRL: f32 = 3.0;
+/// Crisp, structured corner radii.
+pub const R_FRAME: f32 = 8.0;
+pub const R_CARD: f32 = 6.0;
+pub const R_CTRL: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemePreset {
@@ -41,52 +41,50 @@ impl ThemePreset {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Raptor => "RAPTOR",
-            Self::Stainless => "STAINLESS",
+            Self::Raptor => "Dark",
+            Self::Stainless => "Light",
         }
     }
 
     pub fn palette(self) -> Palette {
         match self {
             Self::Raptor => Palette {
-                bg: h("#101113"),
-                panel: h("#17191D"),
-                panel_translucent: h("#15171B").alpha(0.94),
-                well: h("#0B0C0E"),
+                bg: h("#111214"),
+                panel: h("#181A1E"),
+                panel_translucent: h("#16181C").alpha(0.94),
+                well: h("#0E0F11"),
                 surface: h("#202329"),
-                surface_hover: h("#2A2E36"),
-                border: h("#2A2E36"),
-                border_strong: h("#3D434F"),
-                divider: h("#242830"),
+                surface_hover: h("#282C34"),
+                border: h("#262930"),
+                border_strong: h("#363B45"),
+                divider: h("#22252C"),
                 text: h("#ECEEF2"),
-                text_secondary: h("#9298A5"),
-                text_muted: h("#5C6270"),
-                signal: h("#F0522D"),       // Starship ignition ember / diner vermilion
-                sage: h("#4BA87D"),         // restrained telemetry green
-                chrome: h("#C9CFD9"),       // brushed titanium silver
-                amber: h("#E0A52B"),        // caution highlight
-                shadow_contact: Color::BLACK.alpha(0.55),
-                shadow_ambient: Color::BLACK.alpha(0.48),
+                text_secondary: h("#989EA9"),
+                text_muted: h("#646A75"),
+                accent: h("#E54D2E"),
+                sage: h("#3EA372"),
+                amber: h("#DBA12A"),
+                shadow_contact: Color::BLACK.alpha(0.45),
+                shadow_ambient: Color::BLACK.alpha(0.38),
             },
             Self::Stainless => Palette {
-                bg: h("#E3E6EB"),           // brushed stainless aluminum deck
-                panel: h("#F4F5F7"),        // machined satin metal pane
-                panel_translucent: h("#F2F4F7").alpha(0.95),
-                well: h("#D7DCE3"),         // recessed aluminum channel
-                surface: h("#E8EBF0"),
-                surface_hover: h("#DCE1E8"),
-                border: h("#C3C9D2"),       // crisp sheet-metal seam
-                border_strong: h("#9DA6B3"),
-                divider: h("#CCD2DB"),
-                text: h("#121418"),         // matte graphite ink
-                text_secondary: h("#4C5361"),
-                text_muted: h("#7A8291"),
-                signal: h("#DF3B22"),       // streamline diner vermilion red
+                bg: h("#F4F5F7"),
+                panel: h("#FFFFFF"),
+                panel_translucent: h("#FFFFFF").alpha(0.95),
+                well: h("#ECEEF2"),
+                surface: h("#F1F3F6"),
+                surface_hover: h("#E6E9EE"),
+                border: h("#E1E4EA"),
+                border_strong: h("#CFD4DD"),
+                divider: h("#E7E9EF"),
+                text: h("#141518"),
+                text_secondary: h("#575D68"),
+                text_muted: h("#888E99"),
+                accent: h("#D93B20"),
                 sage: h("#25855A"),
-                chrome: h("#4C5361"),
                 amber: h("#C5840E"),
-                shadow_contact: Color::BLACK.alpha(0.18),
-                shadow_ambient: Color::BLACK.alpha(0.16),
+                shadow_contact: Color::BLACK.alpha(0.10),
+                shadow_ambient: Color::BLACK.alpha(0.12),
             },
         }
     }
@@ -106,9 +104,8 @@ pub struct Palette {
     pub text: Color,
     pub text_secondary: Color,
     pub text_muted: Color,
-    pub signal: Color,
+    pub accent: Color,
     pub sage: Color,
-    pub chrome: Color,
     pub amber: Color,
     pub shadow_contact: Color,
     pub shadow_ambient: Color,
@@ -118,64 +115,58 @@ fn h(code: &str) -> Color {
     hex(code).unwrap_or(Color::WHITE)
 }
 
+pub fn font_title() -> TextStyle {
+    TextStyle::new(13.5, 600.0)
+}
+
 pub fn font_body() -> TextStyle {
-    TextStyle::new(13.0, 460.0)
+    TextStyle::new(13.0, 450.0)
 }
 
-pub fn font_keycap() -> TextStyle {
-    TextStyle::new(10.0, 620.0).tracking(0.3)
+pub fn font_body_medium() -> TextStyle {
+    TextStyle::new(13.0, 520.0)
 }
 
-pub fn font_mono_brand() -> TextStyle {
-    TextStyle::new(11.5, 650.0).mono().tracking(0.9)
+pub fn font_label() -> TextStyle {
+    TextStyle::new(12.0, 520.0)
 }
 
-pub fn font_mono_label() -> TextStyle {
-    TextStyle::new(11.0, 600.0).mono().tracking(0.6).features("'tnum' 1")
+pub fn font_meta() -> TextStyle {
+    TextStyle::new(11.5, 440.0)
 }
 
-pub fn font_mono_micro() -> TextStyle {
-    TextStyle::new(10.0, 550.0).mono().tracking(0.5).features("'tnum' 1")
+pub fn font_small() -> TextStyle {
+    TextStyle::new(11.0, 500.0)
+}
+
+pub fn font_mono() -> TextStyle {
+    TextStyle::new(11.0, 480.0).mono().features("'tnum' 1")
 }
 
 pub fn chassis_shadow_contact(p: Palette) -> Shadow {
-    Shadow::core_animation(0.0, 1.0, 2.0, p.shadow_contact)
+    Shadow::core_animation(0.0, 1.0, 3.0, p.shadow_contact)
 }
 
 pub fn chassis_shadow_ambient(p: Palette) -> Shadow {
-    Shadow::core_animation(0.0, 8.0, 22.0, p.shadow_ambient)
+    Shadow::core_animation(0.0, 10.0, 26.0, p.shadow_ambient)
 }
 
-/// Boxy machined keyboard keycap chip (`⌥⇧S`, `N`, `A`, `↩`).
+/// Subtle keyboard keycap used sparingly (Settings shortcuts & compact HUD hints).
 pub fn keycap(label: &str, p: Palette) -> El {
     row()
-        .h(17.0)
-        .px(5.0)
+        .h(19.0)
+        .px(6.0)
         .center()
-        .radius(R_CTRL)
+        .radius(4.0)
         .fill(p.well)
-        .border(1.0, p.border_strong)
-        .child(
-            text(label)
-                .font(font_keycap())
-                .color(p.text_secondary),
-        )
+        .border(1.0, p.border)
+        .child(text(label).font(font_mono()).color(p.text_secondary))
 }
 
-/// Precision square hardware LED (instead of a generic round dot).
-pub fn status_led(color: Color, size: f32) -> El {
-    el().size(size, size)
-        .radius(1.5)
-        .fill(color)
-        .box_shadow(Shadow::core_animation(0.0, 0.0, 6.0, color.alpha(0.55)))
-}
-
-/// Crisp 1px vertical machined seam divider.
 pub fn v_seam(p: Palette, h: f32) -> El {
     el().w(1.0).h(h).fill(p.divider)
 }
 
-/// Crisp 1px horizontal machined seam divider.
 pub fn h_seam(p: Palette) -> El {
     el().w_full().h(1.0).fill(p.divider)
 }

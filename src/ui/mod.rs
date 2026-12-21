@@ -153,7 +153,7 @@ pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
         ThemePreset::Stainless => "stainless".into(),
     };
     let _ = save_store(&s.store);
-    s.banner = Some(format!("THEME SET TO {}", next.label()));
+    s.banner = Some(format!("Theme changed to {}", next.label()));
     if let Some(h) = s.handles.get() {
         h.notch.update(move |n, _| n.theme = next);
     }
@@ -167,12 +167,16 @@ pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
     s.hud_position = next;
     s.store.hud_position = next;
     let _ = save_store(&s.store);
-    s.banner = Some(format!("HUD ANCHOR SET TO {}", next.label()));
+    let label = match next {
+        HudPosition::Bottom => "Bottom",
+        HudPosition::TopNotch => "Top",
+    };
+    s.banner = Some(format!("HUD position set to {label}"));
     if let Some(h) = s.handles.get() {
         h.notch.set_placement(Some(hud_placement(next)));
         h.notch.update(move |n, _| {
             n.position = next;
-            n.show_toast(format!("HUD anchor: {}", next.label()), false, 1.8);
+            n.show_toast(format!("HUD moved to {label}"), false, 1.6);
         });
         h.notch.fade_in(Duration::from_millis(140));
     }
@@ -185,16 +189,16 @@ pub fn toggle_hud_position(s: &mut InboxState) {
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
     s.store.auto_hide_secs = secs;
     let _ = save_store(&s.store);
-    s.banner = Some(format!("HUD AUTO-DISMISS SET TO {secs}S"));
+    s.banner = Some(format!("Auto-hide set to {secs}s"));
 }
 
 pub fn toggle_auto_copy(s: &mut InboxState) {
     s.store.auto_copy = !s.store.auto_copy;
     let _ = save_store(&s.store);
     s.banner = Some(if s.store.auto_copy {
-        "AUTO-COPY CAPTURES TO CLIPBOARD ENABLED".into()
+        "Automatic clipboard copy enabled".into()
     } else {
-        "AUTO-COPY DISABLED (CAPTURES STILL SAVED TO VAULT)".into()
+        "Automatic clipboard copy disabled".into()
     });
 }
 
@@ -203,10 +207,10 @@ pub fn copy_mcp_config(s: &mut InboxState, tx: &mut Tx) {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "snapnote".into());
     let snippet = format!(
-        "{{\n  \"mcpServers\": {{\n    \"snapnote\": {{\n      \"command\": \"{exe}\",\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
+        "{{\n  \"mcpServers\": {{\n    \"blurb\": {{\n      \"command\": \"{exe}\",\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}"
     );
     tx.copy_rich(ClipboardContent::new(snippet));
-    s.banner = Some("COPIED MCP JSON CONFIG TO CLIPBOARD".into());
+    s.banner = Some("Copied MCP config to clipboard".into());
 }
 
 pub fn clear_completed_items(s: &mut InboxState) {
@@ -225,7 +229,7 @@ pub fn clear_completed_items(s: &mut InboxState) {
     let removed = before.saturating_sub(s.store.items.len());
     let _ = save_store(&s.store);
     sync_notch_open_count(&s.handles, s.store.open_count());
-    s.banner = Some(format!("PRUNED {removed:02} COMPLETED TO-DOS"));
+    s.banner = Some(format!("Cleared {removed} completed items"));
 }
 
 fn sync_notch_open_count(handles: &Arc<OnceLock<SharedHandles>>, open_count: usize) {
@@ -337,10 +341,11 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 if let Some(t) = inbox_thumb {
                     st.thumbs.insert(item_id, t);
                 }
-                st.banner = Some(format!(
-                    "CAPTURED #{item_id:02} ({px_w}×{px_h} PX){}",
-                    if auto_copy { " · COPIED TO CLIPBOARD" } else { "" }
-                ));
+                st.banner = Some(if auto_copy {
+                    format!("Captured {px_w}×{px_h} · Copied to clipboard")
+                } else {
+                    format!("Captured {px_w}×{px_h}")
+                });
             });
 
             h.notch.update(move |n, tx| {
@@ -400,7 +405,7 @@ pub fn promote_capture_to_todo(handles: &Arc<OnceLock<SharedHandles>>, id: u64) 
     if let Some(h) = handles.get() {
         h.inbox.update(move |st, _| {
             st.reload_from_disk();
-            st.banner = Some(format!("ADDED CAPTURE #{id:02} TO TO-DO LIST"));
+            st.banner = Some("Added capture to To-Dos".into());
         });
     }
     open
@@ -413,7 +418,7 @@ pub fn promote_item_in_inbox(s: &mut InboxState, id: u64) {
     }
     let _ = save_store(&s.store);
     sync_notch_open_count(&s.handles, s.store.open_count());
-    s.banner = Some(format!("ADDED CAPTURE #{id:02} TO TO-DO LIST"));
+    s.banner = Some("Added capture to To-Dos".into());
 }
 
 pub fn open_inbox(handles: &Arc<OnceLock<SharedHandles>>) {
@@ -541,13 +546,10 @@ pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
 
     let _ = save_store(&s.store);
     sync_notch_open_count(&s.handles, s.store.open_count());
-    s.banner = Some(format!(
-        "EXPORTED & COPIED REDACTED PNG FOR CAPTURE #{:02}",
-        ann.item_id
-    ));
+    s.banner = Some("Saved and copied to clipboard".into());
     if let Some(h) = s.handles.get() {
-        h.notch.update(|n, _| n.show_toast("Annotated PNG copied to clipboard", false, 2.2));
-        h.notch.fade_in(Duration::from_millis(160));
+        h.notch.update(|n, _| n.show_toast("Saved and copied", false, 1.8));
+        h.notch.fade_in(Duration::from_millis(140));
     }
 }
 
@@ -585,7 +587,7 @@ pub fn copy_item_image(s: &mut InboxState, id: u64, tx: &mut Tx) {
     std::thread::spawn(move || {
         let _ = copy_png_file_to_clipboard_macos(Path::new(&path_clone));
     });
-    s.banner = Some(format!("COPIED CAPTURE #{id:02} TO CLIPBOARD"));
+    s.banner = Some("Copied to clipboard".into());
 }
 
 pub fn submit_inbox_quick_add(s: &mut InboxState) {
@@ -644,18 +646,14 @@ fn render_notch_preview(ns: &NotchState) -> El {
 
     let p = ns.theme.palette();
     let (w, h) = notch_dimensions(&ns.mode, ns.open_todos);
-    let show_trim = matches!(
-        ns.mode,
-        NotchMode::Captured | NotchMode::NoteComposer | NotchMode::Toast { .. }
-    );
 
     let thumb = |tw: f32, th: f32| {
         let base = el()
             .size(tw, th)
-            .radius(R_CARD)
-            .clip_rounded(R_CARD)
+            .radius(R_CTRL)
+            .clip_rounded(R_CTRL)
             .fill(p.well)
-            .border(1.0, p.border_strong);
+            .border(1.0, p.border);
         if let Some(px) = &ns.last_thumb {
             base.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
         } else {
@@ -667,42 +665,31 @@ fn render_notch_preview(ns: &NotchState) -> El {
         NotchMode::Idle => row()
             .w_full()
             .h_full()
-            .px(10.0)
+            .px(12.0)
             .gap(8.0)
             .center_y()
-            .child(status_led(p.signal, 6.0))
-            .child(text("SNAPNOTE").font(font_mono_brand()).color(p.text))
+            .child(text("Blurb").font(font_body_medium()).color(p.text))
             .child(spacer())
-            .child(keycap("⌥⇧S", p))
-            .child(v_seam(p, 14.0))
-            .child(
-                text(format!("{:02}", ns.open_todos))
-                    .font(font_mono_label())
-                    .color(p.text_secondary),
-            ),
+            .child(keycap("⌥⇧S", p)),
         NotchMode::Hover => row()
             .w_full()
             .h_full()
-            .padding(3.0)
-            .gap(3.0)
+            .padding(4.0)
+            .gap(4.0)
             .center_y()
             .child(
-                row().grow(1.0).h_full().px(10.0).gap(6.0).center().radius(R_CTRL).fill(p.surface)
-                    .child(status_led(p.signal, 5.0))
-                    .child(text("SNAP").font(font_mono_label()).color(p.text))
-                    .child(keycap("⌥⇧S", p)),
+                row().grow(1.0).h_full().px(12.0).center().radius(R_CTRL).fill(p.surface)
+                    .child(text("Snap").font(font_label()).color(p.text)),
             )
-            .child(v_seam(p, 18.0))
+            .child(v_seam(p, 16.0))
             .child(
-                row().grow(1.0).h_full().px(10.0).gap(6.0).center().radius(R_CTRL)
-                    .child(text("NOTE").font(font_mono_label()).color(p.text))
-                    .child(keycap("⌥⇧N", p)),
+                row().grow(1.0).h_full().px(12.0).center().radius(R_CTRL)
+                    .child(text("Note").font(font_label()).color(p.text)),
             )
-            .child(v_seam(p, 18.0))
+            .child(v_seam(p, 16.0))
             .child(
-                row().grow(1.0).h_full().px(10.0).gap(6.0).center().radius(R_CTRL)
-                    .child(text("INBOX").font(font_mono_label()).color(p.text))
-                    .child(keycap("⌥⇧T", p)),
+                row().grow(1.0).h_full().px(12.0).center().radius(R_CTRL)
+                    .child(text("Inbox").font(font_label()).color(p.text)),
             ),
         NotchMode::Captured => row()
             .w_full()
@@ -710,37 +697,36 @@ fn render_notch_preview(ns: &NotchState) -> El {
             .px(12.0)
             .gap(12.0)
             .center_y()
-            .child(thumb(70.0, 54.0))
+            .child(thumb(66.0, 50.0))
             .child(
-                col().grow(1.0).h_fit().justify_center().gap(4.0)
+                col().grow(1.0).h_fit().justify_center().gap(6.0)
                     .child(
-                        row().gap(7.0).center_y()
-                            .child(status_led(p.sage, 6.0))
-                            .child(text("COPIED TO CLIPBOARD").font(font_mono_brand()).color(p.text)),
+                        row().gap(8.0).center_y()
+                            .child(text("Copied").font(font_body_medium()).color(p.text))
+                            .child(text("840×520 · Chrome").font(font_meta()).color(p.text_muted)),
                     )
-                    .child(text("840×520 PX  //  HERZOG RAIL MONITOR").font(font_mono_micro()).color(p.text_muted))
                     .child(
                         row().gap(6.0).center_y()
                             .child(
-                                row().h(23.0).px(8.0).gap(6.0).center_y().radius(R_CTRL)
-                                    .fill(p.signal.alpha(0.16)).border(1.0, p.signal.alpha(0.65))
-                                    .child(keycap("N", p))
-                                    .child(text("ADD NOTE").font(font_mono_micro()).color(p.signal)),
+                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
+                                    .fill(p.accent)
+                                    .child(text("Note").font(font_small()).color(Color::WHITE))
+                                    .child(text("N").font(font_small()).color(Color::WHITE.alpha(0.75))),
                             )
                             .child(
-                                row().h(23.0).px(8.0).gap(6.0).center_y().radius(R_CTRL)
-                                    .fill(p.surface).border(1.0, p.border_strong)
-                                    .child(keycap("T", p))
-                                    .child(text("TO-DO").font(font_mono_micro()).color(p.text)),
+                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
+                                    .fill(p.surface).border(1.0, p.border)
+                                    .child(text("To-Do").font(font_small()).color(p.text))
+                                    .child(text("T").font(font_small()).color(p.text_muted)),
                             )
                             .child(
-                                row().h(23.0).px(8.0).gap(6.0).center_y().radius(R_CTRL)
-                                    .fill(p.surface).border(1.0, p.border_strong)
-                                    .child(keycap("A", p))
-                                    .child(text("ANNOTATE").font(font_mono_micro()).color(p.text)),
+                                row().h(24.0).px(8.0).gap(5.0).center_y().radius(R_CTRL)
+                                    .fill(p.surface).border(1.0, p.border)
+                                    .child(text("Annotate").font(font_small()).color(p.text))
+                                    .child(text("A").font(font_small()).color(p.text_muted)),
                             )
                             .child(spacer())
-                            .child(text("ESC").font(font_mono_micro()).color(p.text_muted)),
+                            .child(text("×").font(font_label()).color(p.text_muted)),
                     ),
             ),
         NotchMode::NoteComposer => col()
@@ -748,55 +734,35 @@ fn render_notch_preview(ns: &NotchState) -> El {
             .h_full()
             .justify_between()
             .child(
-                row().w_full().px(14.0).pt(12.0).gap(12.0).center_y()
-                    .child(thumb(68.0, 50.0))
+                row().w_full().px(14.0).pt(14.0).gap(12.0).center_y()
+                    .child(thumb(64.0, 46.0))
                     .child(
-                        col().grow(1.0).shrink().min_w(0.0).h_fit().justify_center().gap(6.0)
-                            .child(
-                                row().w_full().center_y().gap(6.0)
-                                    .child(status_led(p.signal, 6.0))
-                                    .child(text("ATTACH NOTE // CAPTURE").font(font_mono_label()).color(p.text))
-                                    .child(spacer())
-                                    .child(text("LOCAL + MCP").font(font_mono_micro()).color(p.text_muted)),
-                            )
-                            .child(
-                                row().w_full().h(34.0).px(10.0).center_y().radius(R_CARD)
-                                    .fill(p.well).border(1.0, p.signal.alpha(0.70))
-                                    .child(text(&ns.note_input.text).font(font_body()).color(p.text).truncate()),
-                            ),
+                        row().grow(1.0).shrink().min_w(0.0).h(36.0).px(10.0).center_y().radius(R_CARD)
+                            .fill(p.well).border(1.0, p.border_strong)
+                            .child(text(&ns.note_input.text).font(font_body()).color(p.text).truncate()),
                     ),
             )
             .child(
                 col().w_full().child(h_seam(p)).child(
                     row().w_full().px(14.0).py(9.0).center_y().gap(8.0)
-                        .child(text("#RAIL  #HR  #EXEC  AUTO-TAG").font(font_mono_micro()).color(p.text_muted))
                         .child(spacer())
                         .child(
-                            row().h(25.0).px(9.0).center().radius(R_CTRL).fill(p.surface).border(1.0, p.border)
-                                .child(text("CANCEL").font(font_mono_micro()).color(p.text_secondary)),
+                            row().h(26.0).px(10.0).center().radius(R_CTRL)
+                                .child(text("Cancel").font(font_label()).color(p.text_secondary)),
                         )
                         .child(
-                            row().h(25.0).px(10.0).gap(6.0).center().radius(R_CTRL).fill(p.signal)
-                                .child(text("SAVE").font(font_mono_label()).color(Color::WHITE))
-                                .child(text("↩").font(font_mono_micro()).color(Color::WHITE.alpha(0.85))),
+                            row().h(26.0).px(12.0).center().radius(R_CTRL).fill(p.accent)
+                                .child(text("Save").font(font_label()).color(Color::WHITE)),
                         ),
                 ),
             ),
-        NotchMode::Toast { message, is_agent } => {
-            let accent = if *is_agent { p.signal } else { p.sage };
-            let tag = if *is_agent { "AGENT" } else { "SAVED" };
-            row().w_full().h_full().px(12.0).gap(9.0).center_y()
-                .child(status_led(accent, 6.0))
-                .child(row().h(18.0).px(6.0).center().radius(R_CTRL).fill(accent).child(text(tag).font(font_mono_micro()).color(Color::WHITE)))
-                .child(text(message.clone()).font(font_body()).color(p.text).truncate().grow(1.0))
-        }
+        NotchMode::Toast { message, .. } => row()
+            .w_full()
+            .h_full()
+            .px(14.0)
+            .center_y()
+            .child(text(message.clone()).font(font_body_medium()).color(p.text).truncate().grow(1.0)),
     };
-
-    let mut frame_inner = row().w_full().h_full();
-    if show_trim {
-        frame_inner = frame_inner.child(el().w(3.0).h_full().fill(p.signal));
-    }
-    frame_inner = frame_inner.child(el().grow(1.0).h_full().child(inner));
 
     let outer = col().w_full().grow(1.0).items_center();
     let card = el()
@@ -812,7 +778,7 @@ fn render_notch_preview(ns: &NotchState) -> El {
                 .clip_rounded(R_FRAME)
                 .fill(p.panel_translucent)
                 .border(1.0, p.border_strong)
-                .child(frame_inner),
+                .child(inner),
         );
     match ns.position {
         HudPosition::Bottom => outer.justify_end().pb(28.0).child(card),
@@ -826,14 +792,7 @@ fn render_capture_preview(cs: &CaptureOverlayState) -> El {
 
     let p = ThemePreset::Raptor.palette();
     let [sx, sy, sw, sh] = cs.selection.unwrap_or([120.0, 96.0, 440.0, 270.0]);
-    let scrim = Color::BLACK.alpha(0.46);
-    let corner = |cx: f32, cy: f32| {
-        el().size(7.0, 7.0)
-            .radius(1.0)
-            .fill(Color::WHITE)
-            .border(1.5, p.signal)
-            .absolute(cx - 3.5, cy - 3.5)
-    };
+    let scrim = Color::BLACK.alpha(0.38);
     let mut root = el().w_full().h_full();
     if let Some(px) = &cs.preview_pixels {
         root = root.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels_fit(px, SurfaceFit::Fill));
@@ -843,28 +802,17 @@ fn render_capture_preview(cs: &CaptureOverlayState) -> El {
         .child(el().pin(Some(0.0), Some(sy + sh), Some(0.0), Some(0.0)).fill(scrim))
         .child(el().absolute(0.0, sy).size(sx, sh).fill(scrim))
         .child(el().pin(Some(sx + sw), Some(sy), Some(0.0), None).h(sh).fill(scrim))
+        .child(el().absolute(sx, sy).size(sw, sh).border(1.5, Color::WHITE.alpha(0.90)))
         .child(
-            el().absolute(sx, sy).size(sw, sh).border(1.5, p.signal)
-                .child(corner(0.0, 0.0))
-                .child(corner(sw, 0.0))
-                .child(corner(0.0, sh))
-                .child(corner(sw, sh)),
-        )
-        .child(
-            row().absolute(sx, sy - 28.0).h(22.0).px(8.0).gap(6.0).center_y().radius(R_CTRL)
+            row().absolute(sx, sy - 28.0).h(22.0).px(8.0).center_y().radius(R_CTRL)
                 .fill(p.panel_translucent).border(1.0, p.border_strong)
-                .child(status_led(p.signal, 5.0))
-                .child(text("880 × 540 PX").font(font_mono_micro()).color(p.text)),
+                .child(text("880 × 540").font(font_mono()).color(p.text)),
         )
         .child(
             col().pin(Some(0.0), None, Some(0.0), Some(28.0)).items_center().child(
-                row().h(32.0).px(12.0).gap(9.0).center_y().radius(R_FRAME)
+                row().h(30.0).px(12.0).center_y().radius(R_FRAME)
                     .fill(p.panel_translucent).border(1.0, p.border_strong)
-                    .child(status_led(p.signal, 6.0))
-                    .child(text("DRAG REGION · COPIES TO CLIPBOARD").font(font_mono_label()).color(p.text))
-                    .child(v_seam(p, 14.0))
-                    .child(keycap("ESC", p))
-                    .child(text("CANCEL").font(font_mono_micro()).color(p.text_muted)),
+                    .child(text("Drag to capture  ·  Esc to cancel").font(font_label()).color(p.text_secondary)),
             ),
         )
 }
@@ -1055,15 +1003,15 @@ fn tray_icon() -> TrayIcon {
 
 fn tray_menu() -> Vec<TrayItem> {
     vec![
-        TrayItem::action("snap", "Snap Screen (⌥⇧S)"),
+        TrayItem::action("snap", "Capture Screen (⌥⇧S)"),
         TrayItem::action("note", "Quick Note (⌥⇧N)"),
-        TrayItem::action("inbox", "Open To-Do Inbox (⌥⇧T)"),
+        TrayItem::action("inbox", "Open Blurb (⌥⇧T)"),
         TrayItem::action("settings", "Settings (⌘,)"),
         TrayItem::Separator,
-        TrayItem::action("hud-pos", "Toggle HUD Position (Bottom / Notch)"),
-        TrayItem::action("theme", "Switch Theme (Raptor / Stainless)"),
+        TrayItem::action("hud-pos", "Toggle HUD Position (Bottom / Top)"),
+        TrayItem::action("theme", "Switch Theme (Dark / Light)"),
         TrayItem::Separator,
-        TrayItem::action("quit", "Quit SnapNote"),
+        TrayItem::action("quit", "Quit Blurb"),
     ]
 }
 
@@ -1165,7 +1113,7 @@ pub fn run_gui() {
             ],
             on_key: Some(inbox_on_key),
             ..AppSpec::new(
-                "SnapNote",
+                "Blurb",
                 (720.0, 540.0),
                 || InboxState::new(Arc::new(OnceLock::new())),
                 inbox_view,
@@ -1286,8 +1234,8 @@ pub fn run_gui() {
             });
 
             let tray_handles = handles.clone();
-            let spec = TraySpec::new("dev.snapnote.app", "SnapNote", tray_icon())
-                .tooltip("SnapNote — ⌥⇧S Snap · ⌥⇧N Note · ⌥⇧T Inbox")
+            let spec = TraySpec::new("dev.blurb.app", "Blurb", tray_icon())
+                .tooltip("Blurb — ⌥⇧S Capture · ⌥⇧N Note · ⌥⇧T Inbox")
                 .menu(tray_menu());
             if let Ok(tray) = Tray::new(spec, move |event| match event {
                 TrayEvent::Activate { .. } => open_inbox(&tray_handles),
