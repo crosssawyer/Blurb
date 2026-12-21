@@ -221,27 +221,31 @@ impl CaptureItem {
 pub enum HudPosition {
     #[default]
     Bottom,
-    TopNotch,
+    Top,
+    Notch,
 }
 
 impl HudPosition {
-    pub fn toggle(self) -> Self {
+    pub fn next(self) -> Self {
         match self {
-            Self::Bottom => Self::TopNotch,
-            Self::TopNotch => Self::Bottom,
+            Self::Bottom => Self::Top,
+            Self::Top => Self::Notch,
+            Self::Notch => Self::Bottom,
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Bottom => "bottom",
-            Self::TopNotch => "notch",
+            Self::Top => "top",
+            Self::Notch => "notch",
         }
     }
 
     pub fn from_str(s: &str) -> Self {
         match s {
-            "notch" | "top" => Self::TopNotch,
+            "top" => Self::Top,
+            "notch" => Self::Notch,
             _ => Self::Bottom,
         }
     }
@@ -249,7 +253,8 @@ impl HudPosition {
     pub fn label(self) -> &'static str {
         match self {
             Self::Bottom => "Bottom",
-            Self::TopNotch => "Notch",
+            Self::Top => "Top",
+            Self::Notch => "Notch",
         }
     }
 }
@@ -571,7 +576,7 @@ mod tests {
     #[test]
     fn store_json_roundtrip_preserves_settings_and_items() {
         let mut store = StoreData {
-            hud_position: HudPosition::TopNotch,
+            hud_position: HudPosition::Notch,
             hud_density: HudDensity::Compact,
             theme: "clay".into(),
             font: FontPreset::SfMono,
@@ -590,7 +595,7 @@ mod tests {
             true,
         );
         let round = StoreData::from_json(&store.to_json());
-        assert_eq!(round.hud_position, HudPosition::TopNotch);
+        assert_eq!(round.hud_position, HudPosition::Notch);
         assert_eq!(round.hud_density, HudDensity::Compact);
         assert_eq!(round.theme, "clay");
         assert_eq!(round.font, FontPreset::SfMono);

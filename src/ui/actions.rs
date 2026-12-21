@@ -168,13 +168,85 @@ pub fn hud_placement(pos: HudPosition) -> OverlayPlacement {
             align: Align::Center,
             inset: 0.0,
         },
-        HudPosition::TopNotch => OverlayPlacement::Edge {
+        HudPosition::Top => OverlayPlacement::Edge {
+            edge: ScreenEdge::Top,
+            margin: 42.0,
+            align: Align::Center,
+            inset: 0.0,
+        },
+        HudPosition::Notch => OverlayPlacement::Edge {
             edge: ScreenEdge::Top,
             margin: 0.0,
             align: Align::Center,
             inset: 0.0,
         },
     }
+}
+
+fn demo_preview_thumb() -> Pixels {
+    static DEMO_THUMB: OnceLock<Pixels> = OnceLock::new();
+    DEMO_THUMB
+        .get_or_init(|| {
+            let demo = synthetic_demo_screen(480, 300);
+            let thumb = demo.thumbnail(160, 112);
+            let px = Pixels::new();
+            px.set(thumb.width, thumb.height, thumb.data);
+            px
+        })
+        .clone()
+}
+
+/// Pops up a live interactive sample of the post-capture HUD at the active position & style.
+pub fn preview_hud(s: &mut InboxState) {
+    let pos = s.hud_position;
+    let density = s.store.hud_density;
+    let theme = s.theme;
+    let font = s.store.font;
+    let hide_secs = if s.store.auto_hide_secs > 0 {
+        s.store.auto_hide_secs as f64
+    } else {
+        4.5
+    };
+
+    // Prefer the user's latest real screenshot thumbnail if available, else a crisp cached demo thumb.
+    let latest_snap = s.store.items.iter().find(|i| i.has_image());
+    let (capture_id, dims, app, thumb) = if let Some(item) = latest_snap {
+        let px = s
+            .thumbs
+            .get(&item.id)
+            .cloned()
+            .unwrap_or_else(demo_preview_thumb);
+        (
+            Some(item.id),
+            (item.image_width.max(840), item.image_height.max(520)),
+            item.source_app.clone().or_else(|| Some("Preview".into())),
+            px,
+        )
+    } else {
+        (None, (840, 520), Some("Preview".into()), demo_preview_thumb())
+    };
+
+    if let Some(h) = s.handles.get() {
+        h.notch.set_placement(Some(hud_placement(pos)));
+        h.notch.update(move |n, _| {
+            n.position = pos;
+            n.density = density;
+            n.theme = theme;
+            n.font = font;
+            n.last_capture_id = capture_id;
+            n.last_capture_dims = dims;
+            n.last_capture_app = app;
+            n.last_thumb = Some(thumb);
+            n.mode = NotchMode::Captured;
+            n.schedule_auto_hide(hide_secs);
+        });
+        h.notch.fade_in(Duration::from_millis(140));
+    }
+    s.banner = Some(format!(
+        "Previewing {} · {}",
+        pos.label(),
+        density.label()
+    ));
 }
 
 pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
@@ -204,32 +276,17 @@ pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
     s.hud_position = next;
     s.store.hud_position = next;
     let _ = save_store(&s.store);
-    let msg = match next {
-        HudPosition::Bottom => "Preview floats at Bottom",
-        HudPosition::TopNotch => "Preview pops out from Notch",
-    };
-    s.banner = Some(msg.to_owned());
-    if let Some(h) = s.handles.get() {
-        h.notch.set_placement(Some(hud_placement(next)));
-        h.notch.update(move |n, _| {
-            n.position = next;
-            n.show_toast(msg, false, 1.8);
-        });
-        h.notch.fade_in(Duration::from_millis(140));
-    }
+    preview_hud(s);
 }
 
 pub fn toggle_hud_position(s: &mut InboxState) {
-    set_hud_position(s, s.hud_position.toggle());
+    set_hud_position(s, s.hud_position.next());
 }
 
 pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
     s.store.hud_density = next;
     let _ = save_store(&s.store);
-    s.banner = Some(format!("Post-capture HUD set to {}", next.label()));
-    if let Some(h) = s.handles.get() {
-        h.notch.update(move |n, _| n.density = next);
-    }
+    preview_hud(s);
 }
 
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {

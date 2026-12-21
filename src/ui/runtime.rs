@@ -132,7 +132,7 @@ fn tray_menu() -> Vec<TrayItem> {
         TrayItem::action("inbox", "Open Blurb (⌥⇧T)"),
         TrayItem::action("settings", "Settings (⌘,)"),
         TrayItem::Separator,
-        TrayItem::action("hud-pos", "Toggle Preview Position (Bottom / Notch)"),
+        TrayItem::action("hud-pos", "Cycle Preview Position (Bottom / Top / Notch)"),
         TrayItem::action("theme", "Cycle Theme (Charcoal / Stone / Matte Clay)"),
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Blurb"),

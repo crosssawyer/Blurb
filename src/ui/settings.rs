@@ -5,7 +5,7 @@ use rune::{Color, El, ScrollSpec, Tx, col, el, row, spacer, text};
 use crate::model::{FontPreset, HudDensity, HudPosition};
 use crate::storage::{data_dir, format_bytes, open_data_dir};
 use crate::ui::actions::{
-    InboxState, clear_completed_items, copy_mcp_config, set_auto_hide_secs, set_font,
+    InboxState, clear_completed_items, copy_mcp_config, preview_hud, set_auto_hide_secs, set_font,
     set_hud_density, set_hud_position, set_retention_days, set_theme, toggle_auto_copy,
 };
 use crate::ui::theme::{
@@ -232,25 +232,200 @@ fn font_option_card(
     .child(text(detail).font(preview_ty.meta).color(p.text_muted))
 }
 
-fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
-    let pos_picker = seg_group(
+fn position_preview_card(
+    key: &'static str,
+    pos: HudPosition,
+    active: bool,
+    p: Palette,
+    ty: TypeScale,
+) -> El {
+    let mini_pill = |bg: Color, border: Color, key_color: Color| {
         row()
-            .child(seg_option(
-                "set-hud-bottom",
-                "Bottom",
-                s.hud_position == HudPosition::Bottom,
-                p,
-                ty,
-                |s| set_hud_position(s, HudPosition::Bottom),
-            ))
-            .child(seg_option(
-                "set-hud-notch",
-                "Notch",
-                s.hud_position == HudPosition::TopNotch,
-                p,
-                ty,
-                |s| set_hud_position(s, HudPosition::TopNotch),
-            )),
+            .w(54.0)
+            .h(14.0)
+            .px(4.0)
+            .gap(4.0)
+            .center_y()
+            .radius(4.0)
+            .continuous_corners()
+            .fill(bg)
+            .border(1.0, border)
+            .child(el().w(12.0).h(8.0).radius(2.0).fill(p.well))
+            .child(spacer())
+            .child(el().w(10.0).h(6.0).radius(2.0).fill(key_color))
+            .child(el().w(8.0).h(6.0).radius(2.0).fill(p.border_strong))
+    };
+
+    let mini_screen = match pos {
+        HudPosition::Bottom => col()
+            .w_full()
+            .h(56.0)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
+            .fill(p.bg_bot)
+            .gradient(p.bg_top, p.bg_bot)
+            .border(1.0, p.border)
+            .child(el().w_full().h(6.0).fill(Color::BLACK.alpha(0.28)))
+            .child(spacer())
+            .child(
+                row()
+                    .w_full()
+                    .pb(6.0)
+                    .center()
+                    .child(mini_pill(p.panel_top, p.border_strong, p.primary_top)),
+            ),
+        HudPosition::Top => col()
+            .w_full()
+            .h(56.0)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
+            .fill(p.bg_bot)
+            .gradient(p.bg_top, p.bg_bot)
+            .border(1.0, p.border)
+            .child(el().w_full().h(6.0).fill(Color::BLACK.alpha(0.28)))
+            .child(
+                row()
+                    .w_full()
+                    .pt(6.0)
+                    .center()
+                    .child(mini_pill(p.panel_top, p.border_strong, p.primary_top)),
+            )
+            .child(spacer()),
+        HudPosition::Notch => col()
+            .w_full()
+            .h(56.0)
+            .radius(5.0)
+            .continuous_corners()
+            .clip_rounded(5.0)
+            .fill(p.bg_bot)
+            .gradient(p.bg_top, p.bg_bot)
+            .border(1.0, p.border)
+            .child(
+                el().w_full()
+                    .h(24.0)
+                    .child(
+                        el().pin(Some(0.0), Some(0.0), Some(0.0), None)
+                            .h(6.0)
+                            .fill(Color::BLACK.alpha(0.28)),
+                    )
+                    .child(
+                        col().w_full().items_center().child(
+                            col()
+                                .w(60.0)
+                                .h(22.0)
+                                .corners([0.0, 0.0, 6.0, 6.0])
+                                .continuous_corners()
+                                .fill(Color::BLACK)
+                                .border_sides([0.0, 1.0, 1.0, 1.0], Color::WHITE.alpha(0.10))
+                                .child(
+                                    row()
+                                        .w_full()
+                                        .h(7.0)
+                                        .center()
+                                        .child(
+                                            el().size(2.5, 2.5)
+                                                .radius(1.25)
+                                                .fill(Color::WHITE.alpha(0.20)),
+                                        ),
+                                )
+                                .child(
+                                    row()
+                                        .w_full()
+                                        .grow(1.0)
+                                        .px(5.0)
+                                        .pb(3.0)
+                                        .gap(3.0)
+                                        .center_y()
+                                        .child(el().w(12.0).h(8.0).radius(2.0).fill(Color::WHITE.alpha(0.14)))
+                                        .child(spacer())
+                                        .child(el().w(11.0).h(6.0).radius(2.0).fill(p.primary_top))
+                                        .child(el().w(9.0).h(6.0).radius(2.0).fill(Color::WHITE.alpha(0.20))),
+                                ),
+                        ),
+                    ),
+            )
+            .child(spacer()),
+    };
+
+    let mut card = col()
+        .key(key)
+        .role("button")
+        .label(pos.label())
+        .grow(1.0)
+        .padding(8.0)
+        .gap(7.0)
+        .items_center()
+        .radius(R_CARD)
+        .continuous_corners()
+        .fill(p.panel_bot)
+        .gradient(p.panel_top, p.panel_bot)
+        .press_scale(0.98)
+        .motion(SPRING_SNAPPY)
+        .on_press(move |s: &mut InboxState| set_hud_position(s, pos));
+
+    if active {
+        card = card
+            .border(1.5, p.accent)
+            .box_shadow(inset_top_light(p))
+            .box_shadow(button_contact_shadow(p));
+    } else {
+        card = card
+            .border_gradient(1.0, p.border_top, p.border_bot)
+            .hover_brightness(1.03);
+    }
+
+    card.child(mini_screen).child(
+        text(pos.label())
+            .font(ty.label)
+            .color(if active { p.text } else { p.text_secondary }),
+    )
+}
+
+fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
+    let section_fg = if s.theme == ThemePreset::MatteClay {
+        p.header_text
+    } else {
+        p.text_secondary
+    };
+
+    let positions_row = row()
+        .w_full()
+        .gap(10.0)
+        .child(position_preview_card(
+            "set-hud-bottom",
+            HudPosition::Bottom,
+            s.hud_position == HudPosition::Bottom,
+            p,
+            ty,
+        ))
+        .child(position_preview_card(
+            "set-hud-top",
+            HudPosition::Top,
+            s.hud_position == HudPosition::Top,
+            p,
+            ty,
+        ))
+        .child(position_preview_card(
+            "set-hud-notch",
+            HudPosition::Notch,
+            s.hud_position == HudPosition::Notch,
+            p,
+            ty,
+        ));
+
+    let preview_btn = style_tactile_btn(
+        row()
+            .key("preview-hud-btn")
+            .role("button")
+            .label("Preview")
+            .h(24.0)
+            .px(10.0)
+            .center()
+            .press_scale(0.97)
+            .on_press(|s: &mut InboxState| preview_hud(s))
+            .child(text("Preview").font(ty.small).color(p.text)),
         p,
     );
 
@@ -325,17 +500,9 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         style_tactile_btn(copy_toggle_base, p)
     };
 
-    style_card(
+    let options_card = style_card(
         col()
             .w_full()
-            .child(setting_row(
-                "Preview position",
-                "Pop out from the MacBook notch or float at the bottom",
-                pos_picker,
-                p,
-                ty,
-            ))
-            .child(h_seam(p))
             .child(setting_row(
                 "Post-capture style",
                 "Full card or condensed single-line pill",
@@ -360,7 +527,26 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 ty,
             )),
         p,
-    )
+    );
+
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .justify_between()
+                        .child(text("Preview position").font(ty.label).color(section_fg))
+                        .child(preview_btn),
+                )
+                .child(positions_row),
+        )
+        .child(options_card)
 }
 
 fn appearance_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {

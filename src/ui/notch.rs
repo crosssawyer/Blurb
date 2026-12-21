@@ -1,6 +1,7 @@
 //! Centered, tactile floating HUD for Blurb:
-//! - `HudPosition::Bottom`   — floating matte hardware pill anchored at bottom-center.
-//! - `HudPosition::TopNotch` — authentic MacBook Notch pop-out flush at `y = 0` with
+//! - `HudPosition::Bottom` — floating matte hardware pill anchored at bottom-center.
+//! - `HudPosition::Top`    — floating matte hardware pill anchored cleanly below the menu bar.
+//! - `HudPosition::Notch`  — authentic MacBook Notch pop-out flush at `y = 0` with
 //!   concave bezel ears, hardware-black `#000000` housing, and webcam-safe top clearance
 //!   (inspired by Hex, boring.notch, and DynamicNotchKit).
 //!
@@ -1284,24 +1285,21 @@ fn floating_pill_view(s: &NotchState) -> El {
         })
         .child(chassis);
 
-    col()
-        .key("notch-canvas")
-        .w_full()
-        .h_full()
-        .items_center()
-        .justify_end()
-        .pb(16.0)
-        .child(shell)
+    let canvas = col().key("notch-canvas").w_full().h_full().items_center();
+    match s.position {
+        HudPosition::Top => canvas.pt(8.0).child(shell),
+        HudPosition::Bottom | HudPosition::Notch => canvas.justify_end().pb(16.0).child(shell),
+    }
 }
 
 pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
     match s.position {
-        HudPosition::TopNotch => notch_popout_view(s),
-        HudPosition::Bottom => floating_pill_view(s),
+        HudPosition::Notch => notch_popout_view(s),
+        HudPosition::Bottom | HudPosition::Top => floating_pill_view(s),
     }
 }
 
-/// Headless `--snap` scene wrapper matching either the floating bottom pill or
+/// Headless `--snap` scene wrapper matching either the floating bottom/top pill or
 /// a realistic macOS top menu bar + physical MacBook camera notch backdrop.
 pub fn notch_scene_backdrop(notch: El, theme: ThemePreset, position: HudPosition, geom: NotchGeometry) -> El {
     let p = theme.palette();
@@ -1313,7 +1311,7 @@ pub fn notch_scene_backdrop(notch: El, theme: ThemePreset, position: HudPosition
         .gradient(p.bg_top, p.bg_bot)
         .child(grain_overlay(p));
 
-    if position == HudPosition::TopNotch {
+    if matches!(position, HudPosition::Notch | HudPosition::Top) {
         // Subtle simulated macOS menu bar at y = 0 so Notch pop-out flush attachment is crystal clear.
         let menubar = row()
             .pin(Some(0.0), Some(0.0), Some(0.0), None)

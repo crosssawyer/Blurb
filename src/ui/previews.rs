@@ -84,15 +84,18 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
     ("notch-captured-clay", |s| {
         setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::MatteClay, HudPosition::Bottom, HudDensity::Compact)
     }),
-    // Authentic MacBook hardware Notch Pop-Out scenes
+    // Authentic MacBook hardware Notch Pop-Out & floating Top scenes
+    ("notch-top", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Top, HudDensity::Standard)
+    }),
     ("notch-popout", |s| {
-        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard)
     }),
     ("notch-popout-compact", |s| {
-        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Compact)
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Compact)
     }),
     ("notch-popout-note", |s| {
-        setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudPosition::TopNotch, HudDensity::Standard)
+        setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard)
     }),
     ("notch-note", |s| {
         setup_notch_scene(s, PreviewScene::NotchNote, NotchMode::NoteComposer, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
@@ -106,7 +109,7 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
                 is_agent: true,
             },
             ThemePreset::Charcoal,
-            HudPosition::TopNotch,
+            HudPosition::Notch,
             HudDensity::Standard,
         )
     }),
@@ -142,7 +145,7 @@ pub fn render_preview_if_active(s: &InboxState) -> Option<El> {
         | PreviewScene::NotchCaptured
         | PreviewScene::NotchNote
         | PreviewScene::NotchAgent => s.preview_notch.as_ref().map(|ns| {
-            let pill = if ns.position == HudPosition::TopNotch {
+            let pill = if ns.position == HudPosition::Notch {
                 render_notch_popout_preview(ns)
             } else {
                 render_floating_preview(ns)
@@ -687,13 +690,11 @@ fn render_floating_preview(ns: &NotchState) -> El {
                 .box_shadow(inset_top_light(p))
                 .child(inner),
         );
-    col()
-        .w_full()
-        .grow(1.0)
-        .items_center()
-        .justify_end()
-        .pb(28.0)
-        .child(card)
+    let outer = col().w_full().grow(1.0).items_center();
+    match ns.position {
+        HudPosition::Top => outer.pt(48.0).child(card),
+        HudPosition::Bottom | HudPosition::Notch => outer.justify_end().pb(28.0).child(card),
+    }
 }
 
 fn render_capture_preview(cs: &CaptureOverlayState) -> El {
