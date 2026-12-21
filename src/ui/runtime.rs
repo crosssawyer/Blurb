@@ -110,28 +110,75 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Crisp SDF anti-aliased rounded viewfinder + aperture lens macOS menu bar icon (44×44 @2×).
+/// Exact signed distance to a rounded rectangle centered at `(cx, cy)` with half-size `(hx, hy)` and corner radius `r`.
+fn sdf_rounded_box(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    let qx = (px - cx).abs() - (hx - r);
+    let qy = (py - cy).abs() - (hy - r);
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+/// Exact signed distance to a 2D triangle `(a, b, c)` (negative inside, positive outside).
+fn sdf_triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+    let e0 = (b.0 - a.0, b.1 - a.1);
+    let e1 = (c.0 - b.0, c.1 - b.1);
+    let e2 = (a.0 - c.0, a.1 - c.1);
+
+    let v0 = (p.0 - a.0, p.1 - a.1);
+    let v1 = (p.0 - b.0, p.1 - b.1);
+    let v2 = (p.0 - c.0, p.1 - c.1);
+
+    let dot = |u: (f32, f32), v: (f32, f32)| u.0 * v.0 + u.1 * v.1;
+    let pq0 = {
+        let t = (dot(v0, e0) / dot(e0, e0)).clamp(0.0, 1.0);
+        (v0.0 - e0.0 * t, v0.1 - e0.1 * t)
+    };
+    let pq1 = {
+        let t = (dot(v1, e1) / dot(e1, e1)).clamp(0.0, 1.0);
+        (v1.0 - e1.0 * t, v1.1 - e1.1 * t)
+    };
+    let pq2 = {
+        let t = (dot(v2, e2) / dot(e2, e2)).clamp(0.0, 1.0);
+        (v2.0 - e2.0 * t, v2.1 - e2.1 * t)
+    };
+
+    let s = (e0.0 * e2.1 - e0.1 * e2.0).signum();
+    let d0 = (dot(pq0, pq0), s * (v0.0 * e0.1 - v0.1 * e0.0));
+    let d1 = (dot(pq1, pq1), s * (v1.0 * e1.1 - v1.1 * e1.0));
+    let d2 = (dot(pq2, pq2), s * (v2.0 * e2.1 - v2.1 * e2.0));
+
+    let min_d2 = d0.0.min(d1.0).min(d2.0);
+    let min_side = d0.1.min(d1.1).min(d2.1);
+    -min_d2.sqrt() * min_side.signum()
+}
+
+/// Crisp SDF anti-aliased Option A ("Drop Blurb") macOS menu bar template icon (44×44 @2×):
+/// top notch bar + outlined chat blurb dropping below it with internal dot + text bar.
 fn tray_icon() -> TrayIcon {
     const SIZE: u32 = 44;
     let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
-    let c = 22.0_f32;
+    let scale = 28.0 / SIZE as f32;
+    let aa = scale;
+
     for y in 0..SIZE {
-        let py = y as f32 + 0.5;
+        // Flip y so `v` grows upward in the 28×28 glyph coordinate space
+        let v = 28.0 - (y as f32 + 0.5) * scale;
         for x in 0..SIZE {
-            let px = x as f32 + 0.5;
-            // Signed distance to a rounded rectangle centered at (22, 22), half-size (14, 12), radius 4.5
-            let qx = (px - c).abs() - (14.0 - 4.5);
-            let qy = (py - c).abs() - (12.0 - 4.5);
-            let sdf_rect =
-                (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - 4.5;
-            // Outer stroke ring of thickness 2.8px around the rounded frame
-            let frame_cov = (1.55 - sdf_rect.abs()).clamp(0.0, 1.0);
+            let u = (x as f32 + 0.5) * scale;
 
-            // Inner aperture circle centered at (22, 22), radius 5.2, stroke 2.6px
-            let dist_c = (px - c).hypot(py - c);
-            let lens_cov = (1.45 - (dist_c - 5.2).abs()).clamp(0.0, 1.0);
+            // 1. Top notch pill bar: x in [6, 22], v in [23.5, 26.1]
+            let d_notch = sdf_rounded_box(u, v, 14.0, 24.8, 8.0, 1.3, 1.3);
 
-            let cov = frame_cov.max(lens_cov);
+            // 2. Outlined chat blurb + bottom-left tail (seamless union SDF)
+            let d_body = sdf_rounded_box(u, v, 14.0, 13.0, 11.0, 7.0, 4.0);
+            let d_tail = sdf_triangle((u, v), (8.9, 6.8), (8.4, 2.2), (13.6, 6.8));
+            let d_blurb_stroke = d_body.min(d_tail).abs() - 1.2;
+
+            // 3. Internal accent dot + machined text dash
+            let d_dot = (u - 10.2).hypot(v - 13.1) - 1.7;
+            let d_dash = sdf_rounded_box(u, v, 17.1, 13.05, 3.1, 1.25, 1.25);
+
+            let d = d_notch.min(d_blurb_stroke).min(d_dot).min(d_dash);
+            let cov = ((0.5 * aa - d) / aa).clamp(0.0, 1.0);
             let alpha = (cov * 250.0).round() as u8;
             let idx = ((y * SIZE + x) * 4) as usize;
             pixels[idx..idx + 4].copy_from_slice(&[245, 245, 245, alpha]);
