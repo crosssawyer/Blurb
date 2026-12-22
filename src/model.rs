@@ -67,13 +67,27 @@ impl Annotation {
 
     pub fn from_json(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
-        let get = |k: &str| obj.iter().find(|(key, _)| key == k).map(|(_, val)| val);
+        let mut kind = None;
+        let mut x0 = None;
+        let mut y0 = None;
+        let mut x1 = None;
+        let mut y1 = None;
+        for (key, val) in obj {
+            match key.as_str() {
+                "kind" => kind = val.as_str().map(ToolKind::from_str),
+                "x0" => x0 = val.as_f64().map(|n| n as f32),
+                "y0" => y0 = val.as_f64().map(|n| n as f32),
+                "x1" => x1 = val.as_f64().map(|n| n as f32),
+                "y1" => y1 = val.as_f64().map(|n| n as f32),
+                _ => {}
+            }
+        }
         Some(Self {
-            kind: ToolKind::from_str(get("kind")?.as_str()?),
-            x0: get("x0")?.as_f64()? as f32,
-            y0: get("y0")?.as_f64()? as f32,
-            x1: get("x1")?.as_f64()? as f32,
-            y1: get("y1")?.as_f64()? as f32,
+            kind: kind?,
+            x0: x0?,
+            y0: y0?,
+            x1: x1?,
+            y1: y1?,
         })
     }
 }
@@ -115,10 +129,6 @@ impl CaptureItem {
         } else {
             format!("Note #{}", self.id)
         }
-    }
-
-    pub fn relative_time(&self) -> String {
-        self.relative_time_at(unix_now())
     }
 
     pub fn relative_time_at(&self, now: u64) -> String {
@@ -169,36 +179,60 @@ impl CaptureItem {
 
     pub fn from_json(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
-        let get = |k: &str| obj.iter().find(|(key, _)| key == k).map(|(_, val)| val);
-        let id = get("id")?.as_u64()?;
-        let blurb = get("blurb").and_then(Value::as_str).unwrap_or("").to_owned();
-        let done = get("done").and_then(Value::as_bool).unwrap_or(false);
-        let tags = get("tags")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let created_unix = get("created_unix").and_then(Value::as_u64).unwrap_or(0);
-        let source_app = get("source_app").and_then(Value::as_str).map(str::to_owned);
-        let image_path = get("image_path").and_then(Value::as_str).map(str::to_owned);
-        let raw_image_path = get("raw_image_path").and_then(Value::as_str).map(str::to_owned);
-        let image_width = get("image_width").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let image_height = get("image_height").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let annotations = get("annotations")
-            .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(Annotation::from_json).collect())
-            .unwrap_or_default();
-        let agent_notes = get("agent_notes").and_then(Value::as_str).map(str::to_owned);
+        let mut id = None;
+        let mut blurb = String::new();
+        let mut is_todo_raw = None;
+        let mut done = false;
+        let mut tags = Vec::new();
+        let mut created_unix = 0u64;
+        let mut source_app = None;
+        let mut image_path = None;
+        let mut raw_image_path = None;
+        let mut image_width = 0u32;
+        let mut image_height = 0u32;
+        let mut annotations = Vec::new();
+        let mut agent_notes = None;
+
+        for (key, val) in obj {
+            match key.as_str() {
+                "id" => id = val.as_u64(),
+                "blurb" => {
+                    if let Some(s) = val.as_str() {
+                        blurb = s.to_owned();
+                    }
+                }
+                "is_todo" => is_todo_raw = val.as_bool(),
+                "done" => done = val.as_bool().unwrap_or(false),
+                "tags" => {
+                    if let Some(arr) = val.as_array() {
+                        tags = arr
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect();
+                    }
+                }
+                "created_unix" => created_unix = val.as_u64().unwrap_or(0),
+                "source_app" => source_app = val.as_str().map(str::to_owned),
+                "image_path" => image_path = val.as_str().map(str::to_owned),
+                "raw_image_path" => raw_image_path = val.as_str().map(str::to_owned),
+                "image_width" => image_width = val.as_u64().unwrap_or(0) as u32,
+                "image_height" => image_height = val.as_u64().unwrap_or(0) as u32,
+                "annotations" => {
+                    if let Some(arr) = val.as_array() {
+                        annotations = arr.iter().filter_map(Annotation::from_json).collect();
+                    }
+                }
+                "agent_notes" => agent_notes = val.as_str().map(str::to_owned),
+                _ => {}
+            }
+        }
+
+        let id = id?;
         // Legacy records without `is_todo`: keep text notes & captioned captures in To-Dos,
         // keep bare screenshots in Snaps history only.
         let has_img = image_path.as_deref().is_some_and(|p| !p.is_empty());
-        let is_todo = get("is_todo")
-            .and_then(Value::as_bool)
-            .unwrap_or_else(|| !blurb.trim().is_empty() || !has_img);
+        let is_todo = is_todo_raw.unwrap_or_else(|| !blurb.trim().is_empty() || !has_img);
         Some(Self {
             id,
             blurb,

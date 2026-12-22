@@ -1,11 +1,13 @@
 //! Centered, tactile minimalist To-Do & Captures Inbox for Blurb.
 
+use std::io::Write;
+
 use rune::{
-    Color, Cursor, DragItem, El, Key, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, el, row, text,
-    text_input,
+    Color, Cursor, DragItem, El, GrowthSpec, Key, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, el,
+    row, text, text_input,
 };
 
-use crate::model::CaptureItem;
+use crate::model::{CaptureItem, unix_now};
 use crate::sound::{TactileCue, trigger};
 use crate::ui::actions::{
     InboxState, begin_annotate_in_inbox, copy_item_image, delete_item, pin_item_in_inbox,
@@ -93,7 +95,7 @@ fn filter_bar(active: FilterTab, p: Palette, ty: TypeScale) -> El {
                 .label(tab.label())
                 .checked(is_on)
                 .on_press(move |s: &mut InboxState, tx: &mut Tx| {
-                    s.filter = tab_val;
+                    s.set_filter(tab_val);
                     trigger(tx, TactileCue::Tick);
                 })
                 .child(
@@ -131,7 +133,14 @@ fn tag_chip(tag: &str, p: Palette, ty: TypeScale) -> El {
         )
 }
 
-fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El {
+fn fmt_item_key(id: u64, buf: &mut [u8; 32]) -> &str {
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    let _ = write!(cursor, "item-{id}");
+    let len = cursor.position() as usize;
+    std::str::from_utf8(&buf[..len]).unwrap_or("item")
+}
+
+fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale, now_unix: u64) -> El {
     let id = item.id;
     let is_todo = item.is_todo;
     let done = item.done;
@@ -160,7 +169,7 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .child(icon_camera(13.0, p.text_muted))
     };
 
-    let mut meta_parts = vec![item.relative_time()];
+    let mut meta_parts = vec![item.relative_time_at(now_unix)];
     if let Some(app) = &item.source_app
         && !app.is_empty()
     {
@@ -348,7 +357,8 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
 pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
     let ty = TypeScale::for_font(s.store.font);
-    let open = s.store.open_count();
+    let open = s.open_count_cached;
+    let now_unix = unix_now();
 
     // True symmetric 3-column header so "Blurb" is optically dead-center in the window.
     let side_w = (leading_inset + 96.0).max(176.0);
@@ -462,12 +472,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         .child(icon_plus(13.0, p.text_muted))
         .child(quick_input);
 
-    let filtered: Vec<&CaptureItem> = s
-        .store
-        .items
-        .iter()
-        .filter(|it| s.filter.matches(it))
-        .collect();
+    let filtered_len = s.filtered_indices.len();
 
     let empty_fg = if s.theme == ThemePreset::MatteClay {
         p.header_text
@@ -480,7 +485,7 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
         p.text_muted
     };
 
-    let list_el = if filtered.is_empty() {
+    let list_el = if filtered_len == 0 {
         let (title, sub) = match s.filter {
             FilterTab::Open => ("No open to-dos", "Type above or press ⌥⇧N to add one."),
             FilterTab::Snaps => ("No screenshots yet", "Press ⌥⇧S to capture a region."),
@@ -495,14 +500,47 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             .child(text(title).font(ty.body_medium).color(empty_fg))
             .child(text(sub).font(ty.meta).color(empty_muted))
     } else {
-        let mut group = style_card(col().key("inbox-list").w_full(), p);
-        for (idx, item) in filtered.iter().enumerate() {
-            if idx > 0 {
-                group = group.child(h_seam(p));
-            }
-            group = group.child(item_row(s, item, p, ty));
-        }
-        group
+        style_card(
+            col()
+                .key("inbox-list")
+                .w_full()
+                .growth(GrowthSpec::default())
+                .virtual_rows_key_with(
+                    filtered_len,
+                    68.0,
+                    |s: &InboxState, idx, emit| {
+                        if let Some(&item_idx) = s.filtered_indices.get(idx)
+                            && let Some(item) = s.store.items.get(item_idx)
+                        {
+                            let mut buf = [0u8; 32];
+                            emit(fmt_item_key(item.id, &mut buf));
+                        }
+                    },
+                    move |s: &InboxState, idx| {
+                        let Some(&item_idx) = s.filtered_indices.get(idx) else {
+                            return el();
+                        };
+                        let Some(item) = s.store.items.get(item_idx) else {
+                            return el();
+                        };
+                        let p = s.theme.palette();
+                        let ty = TypeScale::for_font(s.store.font);
+                        let row_el = item_row(s, item, p, ty, now_unix);
+                        if idx > 0 {
+                            col().w_full().child(h_seam(p)).child(row_el)
+                        } else {
+                            row_el
+                        }
+                    },
+                )
+                .virtual_rows_version(s.list_version)
+                .virtual_overscan(1.0, 0.5)
+                .on_visible_rows(|s: &mut InboxState, range| {
+                    s.on_inbox_visible_rows(range);
+                    false
+                }),
+            p,
+        )
     };
 
     let mut content = col()

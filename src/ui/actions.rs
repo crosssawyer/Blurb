@@ -28,7 +28,7 @@ use crate::sound::{
 };
 use crate::storage::{
     alloc_media_paths, delete_item_files, ensure_dirs, load_store, prune_expired_with_files,
-    save_store, storage_stats,
+    save_store, save_store_async, storage_stats,
 };
 use crate::ui::annotate::AnnotateSession;
 use crate::ui::capture_overlay::CaptureOverlayState;
@@ -73,6 +73,14 @@ pub struct InboxState {
     pub shortcut_ids: [Option<ShortcutId>; 3],
     pub store: StoreData,
     pub filter: FilterTab,
+    /// Cached indices into `store.items` matching `filter` (rebuilt only on data/tab change).
+    pub filtered_indices: Vec<usize>,
+    /// Cached count of open to-dos (avoids O(N) scan inside `drawer_view`).
+    pub open_count_cached: usize,
+    /// Monotonic version passed to `El::virtual_rows_version` so typing/hovering stays O(1).
+    pub list_version: u64,
+    /// Latest visible row range reported by `El::on_visible_rows` for windowed thumbnail loading.
+    pub visible_rows: std::ops::Range<usize>,
     pub quick_add: TextEdit,
     pub thumbs: HashMap<u64, Pixels>,
     pub thumbs_loading: HashSet<u64>,
@@ -95,7 +103,7 @@ impl InboxState {
         let theme = ThemePreset::from_str(&store.theme);
         let hud_position = store.hud_position;
         let show_onboarding = !store.onboarding_done;
-        Self {
+        let mut state = Self {
             theme,
             hud_position,
             show_onboarding,
@@ -107,6 +115,10 @@ impl InboxState {
             shortcut_ids: [None, None, None],
             store,
             filter: FilterTab::Open,
+            filtered_indices: Vec::new(),
+            open_count_cached: 0,
+            list_version: 0,
+            visible_rows: 0..24,
             quick_add: TextEdit::new(""),
             thumbs: HashMap::new(),
             thumbs_loading: HashSet::new(),
@@ -120,6 +132,42 @@ impl InboxState {
             preview_notch: None,
             preview_capture: None,
             preview_pin: None,
+        };
+        state.rebuild_filtered_cache();
+        state
+    }
+
+    /// Recomputes `filtered_indices` and `open_count_cached` in a single pass and bumps
+    /// `list_version` so Rune's virtual list reconciles keys only when items or tabs change.
+    pub fn rebuild_filtered_cache(&mut self) {
+        self.filtered_indices.clear();
+        let mut open = 0usize;
+        for (idx, item) in self.store.items.iter().enumerate() {
+            if item.is_todo && !item.done {
+                open += 1;
+            }
+            if self.filter.matches(item) {
+                self.filtered_indices.push(idx);
+            }
+        }
+        self.open_count_cached = open;
+        self.list_version = self.list_version.wrapping_add(1);
+    }
+
+    pub fn set_filter(&mut self, next: FilterTab) {
+        if self.filter == next {
+            return;
+        }
+        self.filter = next;
+        self.visible_rows = 0..24;
+        self.rebuild_filtered_cache();
+        self.refresh_thumbnails_async();
+    }
+
+    pub fn on_inbox_visible_rows(&mut self, range: std::ops::Range<usize>) {
+        if self.visible_rows != range {
+            self.visible_rows = range;
+            self.refresh_thumbnails_async();
         }
     }
 
@@ -134,7 +182,7 @@ impl InboxState {
         self.recording_bind = None;
         self.show_onboarding = false;
         self.store.onboarding_done = true;
-        let _ = save_store(&self.store);
+        save_store_async(&self.store);
     }
 
     pub fn reload_from_disk(&mut self) {
@@ -148,34 +196,60 @@ impl InboxState {
         if let Some(h) = self.handles.get() {
             h.notch.update(move |n, _| n.experimental_pin = exp_pin);
         }
+        self.rebuild_filtered_cache();
         self.refresh_thumbnails_async();
         self.refresh_storage_stats_async();
-        sync_notch_open_count(&self.handles, self.store.open_count());
+        sync_notch_open_count(&self.handles, self.open_count_cached);
     }
 
-    /// Evicts stale thumbnails for deleted/expired items and decodes any missing
-    /// thumbnails on a single background worker thread (never stalls the UI thread).
+    /// Viewport-windowed, bounded, and batched thumbnail loader:
+    /// - Decodes PNGs ONLY around the currently visible virtual rows (never all 5,000+ items).
+    /// - Caps cached GPU thumbnail textures (`MAX_CACHED_THUMBS`) so VRAM/RAM stays bounded.
+    /// - Flushes decoded thumbnails in batches of 8 so opening a huge list never spams UI frames.
     pub fn refresh_thumbnails_async(&mut self) {
-        let live_ids: HashSet<u64> = self.store.items.iter().map(|i| i.id).collect();
-        self.thumbs.retain(|id, _| live_ids.contains(id));
-        self.thumbs_loading.retain(|id| live_ids.contains(id));
+        const MAX_CACHED_THUMBS: usize = 160;
+        const BATCH_FLUSH: usize = 8;
 
+        let total = self.filtered_indices.len();
+        let (win_start, win_end) = if self.visible_rows.is_empty() {
+            (0, total.min(40))
+        } else {
+            (
+                self.visible_rows.start.saturating_sub(24).min(total),
+                (self.visible_rows.end + 32).min(total),
+            )
+        };
+
+        let mut window_ids = HashSet::with_capacity(win_end.saturating_sub(win_start));
         let mut pending: Vec<(u64, String)> = Vec::new();
-        for item in &self.store.items {
-            if let Some(path) = &item.image_path
-                && !path.is_empty()
-                && !self.thumbs.contains_key(&item.id)
-                && !self.thumbs_loading.contains(&item.id)
-            {
-                self.thumbs_loading.insert(item.id);
-                pending.push((item.id, path.clone()));
+        for &item_idx in &self.filtered_indices[win_start..win_end] {
+            if let Some(item) = self.store.items.get(item_idx) {
+                window_ids.insert(item.id);
+                if let Some(path) = &item.image_path
+                    && !path.is_empty()
+                    && !self.thumbs.contains_key(&item.id)
+                    && !self.thumbs_loading.contains(&item.id)
+                {
+                    self.thumbs_loading.insert(item.id);
+                    pending.push((item.id, path.clone()));
+                }
             }
         }
-        if pending.is_empty() {
+
+        // Keep memory bounded when scrolling through thousands of screenshots.
+        if self.thumbs.len() > MAX_CACHED_THUMBS {
+            self.thumbs.retain(|id, _| window_ids.contains(id));
+        }
+        if self.thumbs_loading.len() > MAX_CACHED_THUMBS {
+            self.thumbs_loading.retain(|id| window_ids.contains(id));
+        }
+
+        if pending.is_empty() || self.handles.get().is_none() {
             return;
         }
         let handles = self.handles.clone();
         std::thread::spawn(move || {
+            let mut batch: Vec<(u64, Option<Pixels>)> = Vec::with_capacity(BATCH_FLUSH);
             for (id, path) in pending {
                 let decoded = RgbaBuffer::from_png_file(Path::new(&path))
                     .ok()
@@ -185,14 +259,32 @@ impl InboxState {
                         px.set(thumb.width, thumb.height, thumb.data);
                         px
                     });
-                if let Some(h) = handles.get() {
-                    h.inbox.update(move |st, _| {
-                        st.thumbs_loading.remove(&id);
-                        if let Some(px) = decoded {
-                            st.thumbs.insert(id, px);
-                        }
-                    });
+                batch.push((id, decoded));
+                if batch.len() >= BATCH_FLUSH {
+                    let flush = std::mem::replace(&mut batch, Vec::with_capacity(BATCH_FLUSH));
+                    if let Some(h) = handles.get() {
+                        h.inbox.update(move |st, _| {
+                            for (tid, px_opt) in flush {
+                                st.thumbs_loading.remove(&tid);
+                                if let Some(px) = px_opt {
+                                    st.thumbs.insert(tid, px);
+                                }
+                            }
+                        });
+                    }
                 }
+            }
+            if !batch.is_empty()
+                && let Some(h) = handles.get()
+            {
+                h.inbox.update(move |st, _| {
+                    for (tid, px_opt) in batch {
+                        st.thumbs_loading.remove(&tid);
+                        if let Some(px) = px_opt {
+                            st.thumbs.insert(tid, px);
+                        }
+                    }
+                });
             }
         });
     }
@@ -362,7 +454,7 @@ pub fn preview_hud(s: &mut InboxState) {
 pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
     s.theme = next;
     s.store.theme = next.as_str().to_owned();
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     s.banner = Some(format!("Theme changed to {}", next.label()));
     play_sound(TactileCue::Tick);
     if let Some(h) = s.handles.get() {
@@ -377,7 +469,7 @@ pub fn toggle_theme(s: &mut InboxState) {
 
 pub fn set_font(s: &mut InboxState, next: FontPreset) {
     s.store.font = next;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     s.banner = Some(format!("Font changed to {}", next.label()));
     play_sound(TactileCue::Tick);
     if let Some(h) = s.handles.get() {
@@ -389,7 +481,7 @@ pub fn set_font(s: &mut InboxState, next: FontPreset) {
 pub fn set_hud_position(s: &mut InboxState, next: HudPosition) {
     s.hud_position = next;
     s.store.hud_position = next;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     preview_hud(s);
 }
 
@@ -399,13 +491,13 @@ pub fn toggle_hud_position(s: &mut InboxState) {
 
 pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
     s.store.hud_density = next;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     preview_hud(s);
 }
 
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
     s.store.auto_hide_secs = secs;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     s.banner = Some(if secs == 0 {
         "Post-capture HUD stays until dismissed".into()
     } else {
@@ -419,12 +511,13 @@ pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
 pub fn set_retention_days(s: &mut InboxState, days: u64) {
     s.store.retention_days = days;
     let pruned = prune_expired_with_files(&mut s.store);
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     if pruned > 0 {
+        s.rebuild_filtered_cache();
         s.refresh_thumbnails_async();
     }
     s.refresh_storage_stats_async();
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
     s.banner = Some(if days == 0 {
         "Auto-delete disabled — keeping captures forever".into()
     } else if pruned > 0 {
@@ -436,7 +529,7 @@ pub fn set_retention_days(s: &mut InboxState, days: u64) {
 
 pub fn toggle_auto_copy(s: &mut InboxState, tx: &mut Tx) {
     s.store.auto_copy = !s.store.auto_copy;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Tick);
     s.banner = Some(if s.store.auto_copy {
         "Automatic clipboard copy enabled".into()
@@ -448,7 +541,7 @@ pub fn toggle_auto_copy(s: &mut InboxState, tx: &mut Tx) {
 pub fn toggle_haptics(s: &mut InboxState, tx: &mut Tx) {
     s.store.haptics_enabled = !s.store.haptics_enabled;
     set_haptics_enabled(s.store.haptics_enabled);
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Tick);
     s.banner = Some(if s.store.haptics_enabled {
         "Trackpad haptics enabled".into()
@@ -465,7 +558,7 @@ pub fn set_sound_level(s: &mut InboxState, percent: u8, tx: &mut Tx) {
     }
     set_sound_enabled(s.store.sound_enabled);
     set_sound_volume(clamped);
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     if clamped > 0 {
         trigger(tx, TactileCue::Pin);
         s.banner = Some(format!("Sound volume set to {clamped}%"));
@@ -478,7 +571,7 @@ pub fn set_sound_level(s: &mut InboxState, percent: u8, tx: &mut Tx) {
 pub fn toggle_experimental_pin(s: &mut InboxState, tx: &mut Tx) {
     s.store.experimental_pin = !s.store.experimental_pin;
     let enabled = s.store.experimental_pin;
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Tick);
     if let Some(h) = s.handles.get() {
         h.notch.update(move |n, _| n.experimental_pin = enabled);
@@ -518,9 +611,10 @@ pub fn clear_completed_items(s: &mut InboxState) {
         s.thumbs.remove(&id);
     }
     let removed = before.saturating_sub(s.store.items.len());
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     s.refresh_storage_stats_async();
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
     s.banner = Some(format!("Cleared {removed} completed items"));
 }
 
@@ -636,6 +730,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
             // Move the already-loaded `store` straight into InboxState — zero JSON re-read on main thread.
             h.inbox.update(move |st, _| {
                 st.store = store;
+                st.rebuild_filtered_cache();
                 st.storage_stats = updated_stats;
                 if let Some(t) = inbox_thumb {
                     st.thumbs.insert(item_id, t);
@@ -699,6 +794,7 @@ pub fn save_note_from_notch(
     if let Some(h) = handles.get() {
         h.inbox.update(move |st, _| {
             st.store = store;
+            st.rebuild_filtered_cache();
             st.refresh_thumbnails_async();
         });
     }
@@ -716,6 +812,7 @@ pub fn promote_capture_to_todo(handles: &Arc<OnceLock<SharedHandles>>, id: u64) 
     if let Some(h) = handles.get() {
         h.inbox.update(move |st, _| {
             st.store = store;
+            st.rebuild_filtered_cache();
             st.banner = Some("Added capture to To-Dos".into());
         });
     }
@@ -727,9 +824,10 @@ pub fn promote_item_in_inbox(s: &mut InboxState, id: u64, tx: &mut Tx) {
         item.is_todo = true;
         item.done = false;
     }
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Check);
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
     s.banner = Some("Added capture to To-Dos".into());
 }
 
@@ -929,9 +1027,10 @@ pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
         .or_else(|| item.image_path.clone());
     let export_dst = item.image_path.clone();
 
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Save);
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
     s.banner = Some("Saved and copied to clipboard".into());
 
     let handles = s.handles.clone();
@@ -985,9 +1084,10 @@ pub fn toggle_item_done(s: &mut InboxState, id: u64, tx: &mut Tx) {
     if let Some(item) = s.store.items.iter_mut().find(|i| i.id == id) {
         item.done = !item.done;
     }
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Check);
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
 }
 
 pub fn delete_item(s: &mut InboxState, id: u64) {
@@ -996,9 +1096,10 @@ pub fn delete_item(s: &mut InboxState, id: u64) {
     }
     s.store.items.retain(|i| i.id != id);
     s.thumbs.remove(&id);
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     s.refresh_storage_stats_async();
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
 }
 
 /// Copies an item's PNG image off the UI thread so large Retina files never hitch a frame.
@@ -1034,9 +1135,10 @@ pub fn submit_inbox_quick_add(s: &mut InboxState, tx: &mut Tx) {
     s.store
         .add_item(text, Vec::new(), Some("Inbox".into()), None, None, (0, 0), true);
     s.quick_add.clear();
-    let _ = save_store(&s.store);
+    s.rebuild_filtered_cache();
+    save_store_async(&s.store);
     trigger(tx, TactileCue::Save);
-    sync_notch_open_count(&s.handles, s.store.open_count());
+    sync_notch_open_count(&s.handles, s.open_count_cached);
 }
 
 // ---------------------------------------------------------------------------
@@ -1267,7 +1369,7 @@ pub fn handle_record_bind_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) ->
         }
 
         s.store.keybinds.set(slot, accel.clone());
-        let _ = save_store(&s.store);
+        save_store_async(&s.store);
         sync_notch_keybinds(&s.handles, s.store.keybinds.clone());
         s.recording_bind = None;
         s.banner = Some(format!(
@@ -1292,7 +1394,7 @@ pub fn handle_record_bind_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) ->
             }
         }
         s.store.keybinds.set(slot, ch.clone());
-        let _ = save_store(&s.store);
+        save_store_async(&s.store);
         sync_notch_keybinds(&s.handles, s.store.keybinds.clone());
         s.recording_bind = None;
         s.banner = Some(format!(
@@ -1316,7 +1418,7 @@ pub fn reset_keybinds(s: &mut InboxState) {
         s.shortcut_ids = register_all_global_shortcuts(&h.inbox, &defaults);
     }
     s.store.keybinds = defaults.clone();
-    let _ = save_store(&s.store);
+    save_store_async(&s.store);
     sync_notch_keybinds(&s.handles, defaults);
     s.banner = Some("Shortcuts reset to defaults".into());
 }

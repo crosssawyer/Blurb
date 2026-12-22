@@ -315,6 +315,7 @@ fn populate_demo_data(s: &mut InboxState) {
     };
     s.thumbs.insert(4, thumb_px.clone());
     s.thumbs.insert(3, thumb_px);
+    s.rebuild_filtered_cache();
 }
 
 fn setup_notch_scene(

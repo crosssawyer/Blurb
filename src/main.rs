@@ -6,6 +6,8 @@ mod imaging;
 mod ipc;
 mod mcp;
 mod model;
+#[cfg(test)]
+mod perf_tests;
 mod platform;
 mod sound;
 mod storage;
