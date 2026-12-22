@@ -6,12 +6,13 @@ use rune::{
 };
 
 use crate::model::CaptureItem;
+use crate::sound::{TactileCue, trigger};
 use crate::ui::actions::{
-    InboxState, begin_annotate_in_inbox, copy_item_image, delete_item, promote_item_in_inbox,
-    submit_inbox_quick_add, toggle_item_done, trigger_screen_capture,
+    InboxState, begin_annotate_in_inbox, copy_item_image, delete_item, pin_item_in_inbox,
+    promote_item_in_inbox, submit_inbox_quick_add, toggle_item_done, trigger_screen_capture,
 };
 use crate::ui::icons::{
-    icon_camera, icon_check, icon_close, icon_copy, icon_pencil, icon_plus, icon_sliders,
+    icon_camera, icon_check, icon_close, icon_copy, icon_pencil, icon_pin, icon_plus, icon_sliders,
 };
 use crate::ui::theme::{
     APP_VERSION, Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
@@ -91,7 +92,10 @@ fn filter_bar(active: FilterTab, p: Palette, ty: TypeScale) -> El {
                 .role("tab")
                 .label(tab.label())
                 .checked(is_on)
-                .on_press(move |s: &mut InboxState| s.filter = tab_val)
+                .on_press(move |s: &mut InboxState, tx: &mut Tx| {
+                    s.filter = tab_val;
+                    trigger(tx, TactileCue::Tick);
+                })
                 .child(
                     text(tab.label())
                         .font(ty.label)
@@ -145,8 +149,8 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
             .border(1.25, if done { p.check_fill } else { p.border_strong })
             .press_scale(0.90)
             .motion(SPRING_SNAPPY)
-            .on_press(move |s: &mut InboxState, _tx: &mut Tx| {
-                toggle_item_done(s, id);
+            .on_press(move |s: &mut InboxState, tx: &mut Tx| {
+                toggle_item_done(s, id, tx);
             })
             .children(done.then(|| icon_check(10.0, p.check_ink)))
     } else {
@@ -255,8 +259,8 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                     .gap(5.0)
                     .center()
                     .press_scale(0.96)
-                    .on_press(move |s: &mut InboxState| {
-                        promote_item_in_inbox(s, id);
+                    .on_press(move |s: &mut InboxState, tx: &mut Tx| {
+                        promote_item_in_inbox(s, id, tx);
                     })
                     .child(icon_plus(10.5, p.text))
                     .child(text("To-Do").font(ty.small).color(p.text)),
@@ -284,6 +288,25 @@ fn item_row(s: &InboxState, item: &CaptureItem, p: Palette, ty: TypeScale) -> El
                     .child(icon_copy(12.0, p.text_secondary))
                     .child(text("Copy").font(ty.small).color(p.text_secondary)),
             )
+            .children(s.store.experimental_pin.then(|| {
+                row()
+                    .key(format!("pin-{id}"))
+                    .role("button")
+                    .label("Pin below notch")
+                    .h(26.0)
+                    .px(7.0)
+                    .gap(4.0)
+                    .center()
+                    .radius(R_CTRL)
+                    .continuous_corners()
+                    .hover(p.surface_hover)
+                    .press_scale(0.96)
+                    .on_press(move |s: &mut InboxState, _tx: &mut Tx| {
+                        pin_item_in_inbox(s, id);
+                    })
+                    .child(icon_pin(12.0, p.text_secondary))
+                    .child(text("Pin").font(ty.small).color(p.text_secondary))
+            }))
             .child(
                 row()
                     .key(format!("ann-{id}"))
@@ -419,8 +442,8 @@ pub fn drawer_view(s: &InboxState, leading_inset: f32) -> El {
             }
             false
         })
-        .on_submit(|s: &mut InboxState, _tx: &mut Tx| {
-            submit_inbox_quick_add(s);
+        .on_submit(|s: &mut InboxState, tx: &mut Tx| {
+            submit_inbox_quick_add(s, tx);
         });
 
     let add_bar = row()

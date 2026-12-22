@@ -7,7 +7,8 @@ use crate::storage::{data_dir, format_bytes, open_data_dir};
 use crate::ui::actions::{
     InboxState, clear_completed_items, copy_mcp_config, preview_hud, reset_keybinds,
     set_auto_hide_secs, set_font, set_hud_density, set_hud_position, set_retention_days,
-    set_theme, toggle_auto_copy, toggle_recording_bind,
+    set_sound_level, set_theme, toggle_auto_copy, toggle_experimental_pin, toggle_haptics,
+    toggle_recording_bind,
 };
 use crate::ui::icons::{
     icon_appearance, icon_arrow_left, icon_folder, icon_keyboard, icon_play, icon_reset,
@@ -68,6 +69,43 @@ fn seg_option(
     on_press: impl Fn(&mut InboxState) + 'static,
 ) -> El {
     seg_button(key, label, active, 10.0, p, ty, on_press)
+}
+
+fn seg_option_tx(
+    key: &'static str,
+    label: &'static str,
+    active: bool,
+    p: Palette,
+    ty: TypeScale,
+    on_press: impl Fn(&mut InboxState, &mut Tx) + 'static,
+) -> El {
+    let mut b = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .h(25.0)
+        .px(8.0)
+        .center()
+        .radius(5.0)
+        .continuous_corners()
+        .press_scale(0.97)
+        .motion(SPRING_SNAPPY)
+        .on_press(on_press);
+    if active {
+        b = b
+            .fill(p.panel_bot)
+            .gradient(p.panel_top, p.panel_bot)
+            .border_gradient(1.0, p.border_top, p.border_bot)
+            .box_shadow(inset_top_light(p))
+            .box_shadow(button_contact_shadow(p));
+    } else {
+        b = b.fill(Color::TRANSPARENT).hover(p.surface_hover);
+    }
+    b.child(
+        text(label)
+            .font(ty.label)
+            .color(if active { p.text } else { p.text_secondary }),
+    )
 }
 
 fn setting_row(
@@ -506,7 +544,7 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         .px(12.0)
         .center()
         .press_scale(0.97)
-        .on_press(|s: &mut InboxState| toggle_auto_copy(s))
+        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_auto_copy(s, tx))
         .child(
             text(if auto_copy_on { "On" } else { "Off" })
                 .font(ty.label)
@@ -517,6 +555,77 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
     } else {
         style_tactile_btn(copy_toggle_base, p)
     };
+
+    let haptics_on = s.store.haptics_enabled;
+    let haptics_toggle_base = row()
+        .key("set-haptics")
+        .role("switch")
+        .checked(haptics_on)
+        .h(27.0)
+        .px(12.0)
+        .center()
+        .press_scale(0.97)
+        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_haptics(s, tx))
+        .child(
+            text(if haptics_on { "On" } else { "Off" })
+                .font(ty.label)
+                .color(if haptics_on { p.primary_text } else { p.text_secondary }),
+        );
+    let haptics_toggle = if haptics_on {
+        style_primary_btn(haptics_toggle_base, p)
+    } else {
+        style_tactile_btn(haptics_toggle_base, p)
+    };
+
+    let active_vol = if s.store.sound_enabled {
+        s.store.sound_volume
+    } else {
+        0
+    };
+    let sound_picker = seg_group(
+        row()
+            .child(seg_option_tx(
+                "set-sound-0",
+                "Off",
+                active_vol == 0,
+                p,
+                ty,
+                |s, tx| set_sound_level(s, 0, tx),
+            ))
+            .child(seg_option_tx(
+                "set-sound-25",
+                "25%",
+                active_vol > 0 && active_vol <= 35,
+                p,
+                ty,
+                |s, tx| set_sound_level(s, 25, tx),
+            ))
+            .child(seg_option_tx(
+                "set-sound-50",
+                "50%",
+                active_vol > 35 && active_vol <= 62,
+                p,
+                ty,
+                |s, tx| set_sound_level(s, 50, tx),
+            ))
+            .child(seg_option_tx(
+                "set-sound-75",
+                "75%",
+                active_vol > 62 && active_vol <= 87,
+                p,
+                ty,
+                |s, tx| set_sound_level(s, 75, tx),
+            ))
+            .child(seg_option_tx(
+                "set-sound-100",
+                "100%",
+                active_vol > 87,
+                p,
+                ty,
+                |s, tx| set_sound_level(s, 100, tx),
+            )),
+        p,
+    );
 
     let update_control = if let Some(upd) = &s.available_update {
         let url = upd.url.clone();
@@ -574,6 +683,27 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         p,
     );
 
+    let exp_pin_on = s.store.experimental_pin;
+    let exp_pin_toggle_base = row()
+        .key("set-exp-pin")
+        .role("switch")
+        .checked(exp_pin_on)
+        .h(27.0)
+        .px(12.0)
+        .center()
+        .press_scale(0.97)
+        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_experimental_pin(s, tx))
+        .child(
+            text(if exp_pin_on { "On" } else { "Off" })
+                .font(ty.label)
+                .color(if exp_pin_on { p.primary_text } else { p.text_secondary }),
+        );
+    let exp_pin_toggle = if exp_pin_on {
+        style_primary_btn(exp_pin_toggle_base, p)
+    } else {
+        style_tactile_btn(exp_pin_toggle_base, p)
+    };
+
     let options_card = style_card(
         col()
             .w_full()
@@ -597,6 +727,30 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 "Copy automatically",
                 "Place captured regions straight onto clipboard",
                 copy_toggle,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Trackpad haptics",
+                "Force Touch detents on notch pop-off, capture, and zoom",
+                haptics_toggle,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Sound effects",
+                "Shutter, pop-off, and magnetic latch acoustics",
+                sound_picker,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
+            .child(setting_row(
+                "Pin captures (Experimental)",
+                "Dock a capture below the notch as an on-top reference",
+                exp_pin_toggle,
                 p,
                 ty,
             ))
@@ -966,11 +1120,16 @@ fn shortcuts_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         .child(shortcut_row("⌘,", "Open Settings", p, ty));
 
     let mut hud_card = col().w_full();
-    for (idx, slot) in BindSlot::HUD.iter().enumerate() {
-        if idx > 0 {
+    let mut hud_idx = 0usize;
+    for slot in BindSlot::HUD {
+        if slot == BindSlot::HudPin && !s.store.experimental_pin {
+            continue;
+        }
+        if hud_idx > 0 {
             hud_card = hud_card.child(h_seam(p));
         }
-        hud_card = hud_card.child(bind_row(s, *slot, p, ty));
+        hud_card = hud_card.child(bind_row(s, slot, p, ty));
+        hud_idx += 1;
     }
 
     col()

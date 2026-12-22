@@ -5,7 +5,9 @@ use rune::{
     canvas, col, el, row, text, text_input,
 };
 
+use crate::imaging::RgbaBuffer;
 use crate::model::{Annotation, ToolKind};
+use crate::sound::{TactileCue, trigger};
 use crate::ui::actions::{InboxState, save_annotations_and_copy};
 use crate::ui::icons::{
     icon_arrow_left, icon_arrow_tool, icon_blur_tool, icon_box_tool, icon_check,
@@ -22,10 +24,46 @@ pub struct AnnotateSession {
     pub tool: ToolKind,
     pub annotations: Vec<Annotation>,
     pub active_drag: Option<Annotation>,
+    /// Stage-sized clean RGBA source so live blur mosaic recomputes in <1ms while dragging.
+    pub base_preview: RgbaBuffer,
     pub preview_pixels: Pixels,
     pub note: TextEdit,
     pub add_to_todo: bool,
     pub stage_size: (f32, f32),
+}
+
+impl AnnotateSession {
+    /// Recomputes live block-pixelated privacy blurs into `preview_pixels`.
+    pub fn refresh_blur_preview(&mut self) {
+        let blurred = self
+            .base_preview
+            .with_live_blurs(&self.annotations, self.active_drag.as_ref());
+        self.preview_pixels
+            .set(blurred.width, blurred.height, blurred.data);
+    }
+
+    pub fn undo_last(&mut self) -> bool {
+        if let Some(popped) = self.annotations.pop() {
+            if popped.kind == ToolKind::Blur {
+                self.refresh_blur_preview();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn clear_all(&mut self) -> bool {
+        if self.annotations.is_empty() {
+            return false;
+        }
+        let had_blur = self.annotations.iter().any(|a| a.kind == ToolKind::Blur);
+        self.annotations.clear();
+        if had_blur {
+            self.refresh_blur_preview();
+        }
+        true
+    }
 }
 
 fn draw_annotations_shape(
@@ -36,8 +74,9 @@ fn draw_annotations_shape(
     p: Palette,
 ) -> Shape {
     let mut shape = Shape::new();
-    let all = anns.iter().chain(active.into_iter());
-    for ann in all {
+    let total_committed = anns.len();
+    for (idx, ann) in anns.iter().chain(active.into_iter()).enumerate() {
+        let is_active = idx >= total_committed;
         let ax = ann.x0 * w;
         let ay = ann.y0 * h;
         let bx = ann.x1 * w;
@@ -48,11 +87,32 @@ fn draw_annotations_shape(
         let rh = (by - ay).abs().max(2.0);
         match ann.kind {
             ToolKind::Blur => {
-                shape = shape.rect([x0, y0, rw, rh], Color::BLACK.alpha(0.84));
-                shape = shape.rect([x0, y0, rw, 1.5], Color::WHITE.alpha(0.55));
-                shape = shape.rect([x0, y0 + rh - 1.5, rw, 1.5], Color::WHITE.alpha(0.55));
-                shape = shape.rect([x0, y0, 1.5, rh], Color::WHITE.alpha(0.55));
-                shape = shape.rect([x0 + rw - 1.5, y0, 1.5, rh], Color::WHITE.alpha(0.55));
+                // Real block-pixelated mosaic is rendered live in `preview_pixels`;
+                // draw a crisp tactile reticle border so redaction bounds stay unmistakable.
+                let rim = if is_active {
+                    p.accent.alpha(0.92)
+                } else {
+                    Color::WHITE.alpha(0.38)
+                };
+                let t = if is_active { 1.5 } else { 1.0 };
+                shape = shape.rect([x0, y0, rw, t], rim);
+                shape = shape.rect([x0, y0 + rh - t, rw, t], rim);
+                shape = shape.rect([x0, y0, t, rh], rim);
+                shape = shape.rect([x0 + rw - t, y0, t, rh], rim);
+                // Subtle machined corner ticks on active blur drags
+                if is_active && rw >= 14.0 && rh >= 14.0 {
+                    let tick = 6.0_f32.min(rw * 0.25).min(rh * 0.25);
+                    let ct = 2.0;
+                    let c = Color::WHITE.alpha(0.92);
+                    shape = shape.rect([x0, y0, tick, ct], c);
+                    shape = shape.rect([x0, y0, ct, tick], c);
+                    shape = shape.rect([x0 + rw - tick, y0, tick, ct], c);
+                    shape = shape.rect([x0 + rw - ct, y0, ct, tick], c);
+                    shape = shape.rect([x0, y0 + rh - ct, tick, ct], c);
+                    shape = shape.rect([x0, y0 + rh - tick, ct, tick], c);
+                    shape = shape.rect([x0 + rw - tick, y0 + rh - ct, tick, ct], c);
+                    shape = shape.rect([x0 + rw - ct, y0 + rh - tick, ct, tick], c);
+                }
             }
             ToolKind::Highlight => {
                 shape = shape.rect([x0, y0, rw, rh], p.amber.alpha(0.36));
@@ -115,9 +175,12 @@ fn tool_button(tool: ToolKind, active: bool, p: Palette, ty: TypeScale) -> El {
         .continuous_corners()
         .press_scale(0.97)
         .motion(SPRING_SNAPPY)
-        .on_press(move |s: &mut InboxState| {
-            if let Some(ann) = &mut s.annotating {
+        .on_press(move |s: &mut InboxState, tx: &mut Tx| {
+            if let Some(ann) = &mut s.annotating
+                && ann.tool != tool
+            {
                 ann.tool = tool;
+                trigger(tx, TactileCue::Tick);
             }
         });
     if active {
@@ -204,9 +267,11 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                         .radius(R_CTRL)
                         .continuous_corners()
                         .hover(hdr_hover)
-                        .on_press(|s: &mut InboxState| {
-                            if let Some(a) = &mut s.annotating {
-                                a.annotations.pop();
+                        .on_press(|s: &mut InboxState, tx: &mut Tx| {
+                            if let Some(a) = &mut s.annotating
+                                && a.undo_last()
+                            {
+                                trigger(tx, TactileCue::Tick);
                             }
                         })
                         .child(icon_undo(12.5, p.header_muted))
@@ -223,9 +288,11 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                         .radius(R_CTRL)
                         .continuous_corners()
                         .hover(hdr_hover)
-                        .on_press(|s: &mut InboxState| {
-                            if let Some(a) = &mut s.annotating {
-                                a.annotations.clear();
+                        .on_press(|s: &mut InboxState, tx: &mut Tx| {
+                            if let Some(a) = &mut s.annotating
+                                && a.clear_all()
+                            {
+                                trigger(tx, TactileCue::Tick);
                             }
                         })
                         .child(icon_trash(12.5, p.header_muted))
@@ -248,6 +315,7 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
             let ny1 = (d.y / sh.max(1.0)).clamp(0.0, 1.0);
             match d.phase {
                 Phase::Down | Phase::Move => {
+                    let is_blur = a.tool == ToolKind::Blur;
                     a.active_drag = Some(Annotation {
                         kind: a.tool,
                         x0: nx0,
@@ -255,9 +323,15 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                         x1: nx1,
                         y1: ny1,
                     });
+                    if is_blur {
+                        a.refresh_blur_preview();
+                    }
                 }
                 Phase::Up => {
-                    if !d.cancelled() && ((nx1 - nx0).abs() > 0.01 || (ny1 - ny0).abs() > 0.01) {
+                    let is_blur = a.tool == ToolKind::Blur;
+                    let committed =
+                        !d.cancelled() && ((nx1 - nx0).abs() > 0.01 || (ny1 - ny0).abs() > 0.01);
+                    if committed {
                         a.annotations.push(Annotation {
                             kind: a.tool,
                             x0: nx0,
@@ -265,8 +339,12 @@ pub fn annotate_view(s: &InboxState, leading_inset: f32) -> El {
                             x1: nx1,
                             y1: ny1,
                         });
+                        trigger(tx, TactileCue::Tick);
                     }
                     a.active_drag = None;
+                    if is_blur {
+                        a.refresh_blur_preview();
+                    }
                 }
             }
         });

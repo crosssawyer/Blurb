@@ -106,11 +106,7 @@ impl RgbaBuffer {
         // Pass 1: Privacy blurs first so arrows/boxes stay sharp on top.
         for ann in annotations {
             if ann.kind == ToolKind::Blur {
-                let x0 = ((ann.x0.min(ann.x1) * w).round() as i32).clamp(0, out.width as i32);
-                let y0 = ((ann.y0.min(ann.y1) * h).round() as i32).clamp(0, out.height as i32);
-                let x1 = ((ann.x0.max(ann.x1) * w).round() as i32).clamp(0, out.width as i32);
-                let y1 = ((ann.y0.max(ann.y1) * h).round() as i32).clamp(0, out.height as i32);
-                pixelate_rect(&mut out, x0 as u32, y0 as u32, x1 as u32, y1 as u32);
+                apply_blur_annotation(&mut out, ann);
             }
         }
 
@@ -165,6 +161,32 @@ impl RgbaBuffer {
         }
         out
     }
+
+    /// Applies only `ToolKind::Blur` regions (including an optional in-progress drag) onto a
+    /// cloned buffer for real-time mosaic preview in Annotation Studio.
+    pub fn with_live_blurs(
+        &self,
+        annotations: &[Annotation],
+        active: Option<&Annotation>,
+    ) -> Self {
+        let mut out = self.clone();
+        for ann in annotations.iter().chain(active.into_iter()) {
+            if ann.kind == ToolKind::Blur {
+                apply_blur_annotation(&mut out, ann);
+            }
+        }
+        out
+    }
+}
+
+fn apply_blur_annotation(buf: &mut RgbaBuffer, ann: &Annotation) {
+    let w = buf.width as f32;
+    let h = buf.height as f32;
+    let x0 = ((ann.x0.min(ann.x1) * w).round() as i32).clamp(0, buf.width as i32);
+    let y0 = ((ann.y0.min(ann.y1) * h).round() as i32).clamp(0, buf.height as i32);
+    let x1 = ((ann.x0.max(ann.x1) * w).round() as i32).clamp(0, buf.width as i32);
+    let y1 = ((ann.y0.max(ann.y1) * h).round() as i32).clamp(0, buf.height as i32);
+    pixelate_rect(buf, x0 as u32, y0 as u32, x1 as u32, y1 as u32);
 }
 
 fn pixelate_rect(buf: &mut RgbaBuffer, x0: u32, y0: u32, x1: u32, y1: u32) {
@@ -398,5 +420,32 @@ mod tests {
         }]);
         // Checkerboard pixels in top-left block should collapse to identical dimmed gray.
         assert_eq!(&blurred.data[0..4], &blurred.data[4..8]);
+    }
+
+    #[test]
+    fn live_blur_preview_applies_committed_and_active_blurs_only() {
+        let mut data = vec![0u8; 80 * 80 * 4];
+        for y in 0..80 {
+            for x in 0..80 {
+                let c = if (x + y) % 2 == 0 { 240 } else { 20 };
+                let i = (y * 80 + x) * 4;
+                data[i..i + 4].copy_from_slice(&[c, c, c, 255]);
+            }
+        }
+        let buf = RgbaBuffer { width: 80, height: 80, data };
+        let active = Annotation {
+            kind: ToolKind::Blur,
+            x0: 0.0,
+            y0: 0.0,
+            x1: 0.5,
+            y1: 0.5,
+        };
+        let live = buf.with_live_blurs(&[], Some(&active));
+        // Inside active blur region: pixels collapsed to uniform dimmed block average.
+        assert_eq!(&live.data[0..4], &live.data[4..8]);
+        // Outside blur region: original checkerboard untouched.
+        let outside_a = (60 * 80 + 60) * 4;
+        let outside_b = (60 * 80 + 61) * 4;
+        assert_ne!(&live.data[outside_a..outside_a + 4], &live.data[outside_b..outside_b + 4]);
     }
 }

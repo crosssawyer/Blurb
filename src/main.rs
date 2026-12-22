@@ -7,6 +7,7 @@ mod ipc;
 mod mcp;
 mod model;
 mod platform;
+mod sound;
 mod storage;
 mod ui;
 mod updates;

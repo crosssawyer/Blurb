@@ -378,11 +378,12 @@ pub enum BindSlot {
     HudNote,
     HudTodo,
     HudAnnotate,
+    HudPin,
 }
 
 impl BindSlot {
     pub const GLOBAL: [Self; 3] = [Self::Capture, Self::QuickNote, Self::ToggleInbox];
-    pub const HUD: [Self; 3] = [Self::HudNote, Self::HudTodo, Self::HudAnnotate];
+    pub const HUD: [Self; 4] = [Self::HudNote, Self::HudTodo, Self::HudAnnotate, Self::HudPin];
 
     pub fn is_global(self) -> bool {
         matches!(self, Self::Capture | Self::QuickNote | Self::ToggleInbox)
@@ -396,6 +397,7 @@ impl BindSlot {
             Self::HudNote => "Attach note to latest capture",
             Self::HudTodo => "Add latest capture to To-Dos",
             Self::HudAnnotate => "Annotate or blur latest capture",
+            Self::HudPin => "Pin latest capture floating on screen",
         }
     }
 }
@@ -408,6 +410,7 @@ pub struct Keybinds {
     pub hud_note: String,
     pub hud_todo: String,
     pub hud_annotate: String,
+    pub hud_pin: String,
 }
 
 impl Default for Keybinds {
@@ -419,6 +422,7 @@ impl Default for Keybinds {
             hud_note: "n".into(),
             hud_todo: "t".into(),
             hud_annotate: "a".into(),
+            hud_pin: "p".into(),
         }
     }
 }
@@ -432,6 +436,7 @@ impl Keybinds {
             BindSlot::HudNote => &self.hud_note,
             BindSlot::HudTodo => &self.hud_todo,
             BindSlot::HudAnnotate => &self.hud_annotate,
+            BindSlot::HudPin => &self.hud_pin,
         }
     }
 
@@ -443,6 +448,7 @@ impl Keybinds {
             BindSlot::HudNote => self.hud_note = value,
             BindSlot::HudTodo => self.hud_todo = value,
             BindSlot::HudAnnotate => self.hud_annotate = value,
+            BindSlot::HudPin => self.hud_pin = value,
         }
     }
 
@@ -458,6 +464,7 @@ impl Keybinds {
             ("hud_note".into(), Value::String(self.hud_note.clone())),
             ("hud_todo".into(), Value::String(self.hud_todo.clone())),
             ("hud_annotate".into(), Value::String(self.hud_annotate.clone())),
+            ("hud_pin".into(), Value::String(self.hud_pin.clone())),
         ])
     }
 
@@ -491,6 +498,9 @@ impl Keybinds {
         }
         if let Some(s) = get("hud_annotate") {
             kb.hud_annotate = s.to_lowercase();
+        }
+        if let Some(s) = get("hud_pin") {
+            kb.hud_pin = s.to_lowercase();
         }
         kb
     }
@@ -564,6 +574,14 @@ pub struct StoreData {
     pub font: FontPreset,
     pub auto_hide_secs: u64,
     pub auto_copy: bool,
+    /// Enable macOS Force Touch trackpad haptics on notch pop-off, capture, and key detents.
+    pub haptics_enabled: bool,
+    /// Enable subtle procedural mechanical acoustic clicks (shutter, pop-off, pin, check).
+    pub sound_enabled: bool,
+    /// Mechanical sound volume percentage (`0..=100`, default `75`).
+    pub sound_volume: u8,
+    /// Experimental: allow pinning captures docked below the notch (`false` by default).
+    pub experimental_pin: bool,
     /// Auto-delete items & screenshots older than this many days (`0` = keep forever).
     pub retention_days: u64,
     /// Set to `true` once the user completes or skips the first-run Setup Wizard.
@@ -582,6 +600,10 @@ impl Default for StoreData {
             font: FontPreset::GeistSf,
             auto_hide_secs: 5,
             auto_copy: true,
+            haptics_enabled: true,
+            sound_enabled: true,
+            sound_volume: 75,
+            experimental_pin: false,
             retention_days: 7,
             onboarding_done: false,
             keybinds: Keybinds::default(),
@@ -668,6 +690,10 @@ impl StoreData {
             ("font".into(), Value::String(self.font.as_str().into())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
             ("auto_copy".into(), Value::Bool(self.auto_copy)),
+            ("haptics_enabled".into(), Value::Bool(self.haptics_enabled)),
+            ("sound_enabled".into(), Value::Bool(self.sound_enabled)),
+            ("sound_volume".into(), Value::Uint(u64::from(self.sound_volume))),
+            ("experimental_pin".into(), Value::Bool(self.experimental_pin)),
             ("retention_days".into(), Value::Uint(self.retention_days)),
             ("onboarding_done".into(), Value::Bool(self.onboarding_done)),
             ("keybinds".into(), self.keybinds.to_json()),
@@ -714,6 +740,19 @@ impl StoreData {
             None => 5,
         };
         let auto_copy = get("auto_copy").and_then(Value::as_bool).unwrap_or(true);
+        let haptics_enabled = get("haptics_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let sound_enabled = get("sound_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let sound_volume = get("sound_volume")
+            .and_then(Value::as_u64)
+            .map(|v| v.min(100) as u8)
+            .unwrap_or(75);
+        let experimental_pin = get("experimental_pin")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let retention_days = get("retention_days")
             .and_then(Value::as_u64)
             .unwrap_or(7);
@@ -731,6 +770,10 @@ impl StoreData {
             font,
             auto_hide_secs,
             auto_copy,
+            haptics_enabled,
+            sound_enabled,
+            sound_volume,
+            experimental_pin,
             retention_days,
             onboarding_done,
             keybinds,

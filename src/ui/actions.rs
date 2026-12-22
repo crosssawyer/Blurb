@@ -23,6 +23,9 @@ use crate::model::{
 use crate::platform::{
     capture_region_to_png, copy_png_file_to_clipboard, frontmost_app_name,
 };
+use crate::sound::{
+    TactileCue, play_sound, set_haptics_enabled, set_sound_enabled, set_sound_volume, trigger,
+};
 use crate::storage::{
     alloc_media_paths, delete_item_files, ensure_dirs, load_store, prune_expired_with_files,
     save_store, storage_stats,
@@ -32,6 +35,7 @@ use crate::ui::capture_overlay::CaptureOverlayState;
 use crate::ui::drawer::FilterTab;
 use crate::ui::notch::{NotchMode, NotchState};
 use crate::ui::onboarding::WizardDemoState;
+use crate::ui::pin_overlay::{PIN_SHADOW_PAD, PinOverlayState};
 use crate::ui::settings::SettingsTab;
 use crate::ui::theme::ThemePreset;
 use crate::updates::{ReleaseUpdate, check_latest_release};
@@ -41,6 +45,8 @@ pub struct SharedHandles {
     pub inbox: AppHandle<InboxState>,
     pub notch: OverlayHandle<NotchState>,
     pub capture: OverlayHandle<CaptureOverlayState>,
+    pub pin: OverlayHandle<PinOverlayState>,
+    pub primary_logical: (f32, f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +58,7 @@ pub enum PreviewScene {
     NotchNote,
     NotchAgent,
     CaptureOverlay,
+    PinOverlay,
 }
 
 pub struct InboxState {
@@ -80,6 +87,7 @@ pub struct InboxState {
     pub preview: PreviewScene,
     pub preview_notch: Option<NotchState>,
     pub preview_capture: Option<CaptureOverlayState>,
+    pub preview_pin: Option<PinOverlayState>,
 }
 
 impl InboxState {
@@ -111,6 +119,7 @@ impl InboxState {
             preview: PreviewScene::None,
             preview_notch: None,
             preview_capture: None,
+            preview_pin: None,
         }
     }
 
@@ -132,6 +141,13 @@ impl InboxState {
         self.store = load_store();
         self.hud_position = self.store.hud_position;
         self.theme = ThemePreset::from_str(&self.store.theme);
+        set_haptics_enabled(self.store.haptics_enabled);
+        set_sound_enabled(self.store.sound_enabled);
+        set_sound_volume(self.store.sound_volume);
+        let exp_pin = self.store.experimental_pin;
+        if let Some(h) = self.handles.get() {
+            h.notch.update(move |n, _| n.experimental_pin = exp_pin);
+        }
         self.refresh_thumbnails_async();
         self.refresh_storage_stats_async();
         sync_notch_open_count(&self.handles, self.store.open_count());
@@ -348,8 +364,10 @@ pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
     s.store.theme = next.as_str().to_owned();
     let _ = save_store(&s.store);
     s.banner = Some(format!("Theme changed to {}", next.label()));
+    play_sound(TactileCue::Tick);
     if let Some(h) = s.handles.get() {
         h.notch.update(move |n, _| n.theme = next);
+        h.pin.update(move |p, _| p.theme = next);
     }
 }
 
@@ -361,8 +379,10 @@ pub fn set_font(s: &mut InboxState, next: FontPreset) {
     s.store.font = next;
     let _ = save_store(&s.store);
     s.banner = Some(format!("Font changed to {}", next.label()));
+    play_sound(TactileCue::Tick);
     if let Some(h) = s.handles.get() {
         h.notch.update(move |n, _| n.font = next);
+        h.pin.update(move |p, _| p.font = next);
     }
 }
 
@@ -414,13 +434,62 @@ pub fn set_retention_days(s: &mut InboxState, days: u64) {
     });
 }
 
-pub fn toggle_auto_copy(s: &mut InboxState) {
+pub fn toggle_auto_copy(s: &mut InboxState, tx: &mut Tx) {
     s.store.auto_copy = !s.store.auto_copy;
     let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Tick);
     s.banner = Some(if s.store.auto_copy {
         "Automatic clipboard copy enabled".into()
     } else {
         "Automatic clipboard copy disabled".into()
+    });
+}
+
+pub fn toggle_haptics(s: &mut InboxState, tx: &mut Tx) {
+    s.store.haptics_enabled = !s.store.haptics_enabled;
+    set_haptics_enabled(s.store.haptics_enabled);
+    let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Tick);
+    s.banner = Some(if s.store.haptics_enabled {
+        "Trackpad haptics enabled".into()
+    } else {
+        "Trackpad haptics disabled".into()
+    });
+}
+
+pub fn set_sound_level(s: &mut InboxState, percent: u8, tx: &mut Tx) {
+    let clamped = percent.min(100);
+    s.store.sound_enabled = clamped > 0;
+    if clamped > 0 {
+        s.store.sound_volume = clamped;
+    }
+    set_sound_enabled(s.store.sound_enabled);
+    set_sound_volume(clamped);
+    let _ = save_store(&s.store);
+    if clamped > 0 {
+        trigger(tx, TactileCue::Pin);
+        s.banner = Some(format!("Sound volume set to {clamped}%"));
+    } else {
+        crate::sound::haptic(tx, TactileCue::Tick.haptic());
+        s.banner = Some("Mechanical sound effects muted".into());
+    }
+}
+
+pub fn toggle_experimental_pin(s: &mut InboxState, tx: &mut Tx) {
+    s.store.experimental_pin = !s.store.experimental_pin;
+    let enabled = s.store.experimental_pin;
+    let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Tick);
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.experimental_pin = enabled);
+        if !enabled {
+            h.pin.hide();
+        }
+    }
+    s.banner = Some(if enabled {
+        "Experimental notch-docked pin enabled".into()
+    } else {
+        "Experimental notch-docked pin disabled".into()
     });
 }
 
@@ -517,6 +586,9 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
             }
         };
 
+        // Tactile mechanical shutter click immediately as the frame lands.
+        play_sound(TactileCue::Shutter);
+
         if auto_copy {
             let clip_path = exported_path.clone();
             std::thread::spawn(move || {
@@ -580,6 +652,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 if let Some(img) = clip_img {
                     tx.copy_rich(ClipboardContent::new("").with_image(img));
                 }
+                crate::sound::haptic(tx, TactileCue::Shutter.haptic());
                 n.open_todos = open_count;
                 n.auto_hide_secs = auto_hide as u64;
                 n.last_capture_id = Some(item_id);
@@ -649,14 +722,105 @@ pub fn promote_capture_to_todo(handles: &Arc<OnceLock<SharedHandles>>, id: u64) 
     open
 }
 
-pub fn promote_item_in_inbox(s: &mut InboxState, id: u64) {
+pub fn promote_item_in_inbox(s: &mut InboxState, id: u64, tx: &mut Tx) {
     if let Some(item) = s.store.items.iter_mut().find(|i| i.id == id) {
         item.is_todo = true;
         item.done = false;
     }
     let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Check);
     sync_notch_open_count(&s.handles, s.store.open_count());
     s.banner = Some("Added capture to To-Dos".into());
+}
+
+/// Tears a screenshot off into the always-on-top Pinned Floating Snap reference overlay.
+pub fn pin_capture_path(
+    handles: &Arc<OnceLock<SharedHandles>>,
+    item_id: Option<u64>,
+    path: String,
+    fallback_dims: (u32, u32),
+) {
+    let handles = handles.clone();
+    std::thread::spawn(move || {
+        let decoded = RgbaBuffer::from_png_file(Path::new(&path)).ok();
+        let (dims, px) = match decoded {
+            Some(buf) => {
+                let dims = (buf.width, buf.height);
+                // Cap GPU texture at 1920×1440 so even 5K captures stay crisp & light in VRAM.
+                let view_buf = if buf.width > 1920 || buf.height > 1440 {
+                    buf.thumbnail(1920, 1440)
+                } else {
+                    buf
+                };
+                let px = Pixels::new();
+                px.set(view_buf.width, view_buf.height, view_buf.data);
+                (dims, Some(px))
+            }
+            None => (fallback_dims, None),
+        };
+        let Some(px) = px else {
+            return;
+        };
+        let base_size = PinOverlayState::initial_card_size(dims);
+        let canvas_w = base_size.0 + PIN_SHADOW_PAD * 2.0;
+        let canvas_h = base_size.1 + PIN_SHADOW_PAD * 2.0;
+
+        if let Some(h) = handles.get() {
+            h.pin.resize((canvas_w, canvas_h));
+            h.pin.set_placement(Some(PinOverlayState::docked_placement()));
+            h.pin.update(move |pin, tx| {
+                pin.item_id = item_id;
+                pin.image_path = Some(path);
+                pin.pixels = Some(px);
+                pin.source_dims = dims;
+                pin.base_size = base_size;
+                pin.zoom = 1.0;
+                pin.ghost_dim = false;
+                pin.hovered = false;
+                pin.copied_flash = false;
+                pin.custom_origin = None;
+                trigger(tx, TactileCue::Pin);
+            });
+            h.pin.fade_in(Duration::from_millis(140));
+            h.pin.request_keys();
+        }
+    });
+}
+
+/// Pins an existing Inbox item's exported PNG into the floating reference card.
+pub fn pin_item_in_inbox(s: &mut InboxState, id: u64) {
+    let Some(item) = s.store.items.iter().find(|i| i.id == id) else {
+        return;
+    };
+    let Some(path) = item.image_path.clone().filter(|p| !p.is_empty()) else {
+        return;
+    };
+    let dims = (item.image_width, item.image_height);
+    pin_capture_path(&s.handles, Some(id), path, dims);
+    s.banner = Some("Pinned capture on screen".into());
+}
+
+/// Copies the pinned floating snap's PNG back to clipboard off-thread with a brief flash.
+pub fn copy_pin_image(s: &mut PinOverlayState, tx: &mut Tx) {
+    let Some(path) = s.image_path.clone().filter(|p| !p.is_empty()) else {
+        return;
+    };
+    s.copied_flash = true;
+    trigger(tx, TactileCue::Check);
+    let handles = s.handles.clone();
+    std::thread::spawn(move || {
+        let clip_img = fs::read(&path).ok().and_then(ClipboardImage::from_png);
+        if let (Some(img), Some(h)) = (clip_img, handles.get()) {
+            h.pin.update(move |_, tx| {
+                tx.copy_rich(ClipboardContent::new("").with_image(img));
+            });
+        }
+        let _ = copy_png_file_to_clipboard(Path::new(&path));
+        std::thread::sleep(Duration::from_millis(1100));
+        if let Some(h) = handles.get() {
+            h.pin.update(|p, _| p.copied_flash = false);
+        }
+    });
 }
 
 pub fn open_inbox(handles: &Arc<OnceLock<SharedHandles>>) {
@@ -710,9 +874,6 @@ pub fn begin_annotate_in_inbox(s: &mut InboxState, id: u64) {
         None
     };
     let buf = buf.unwrap_or_else(|| synthetic_demo_screen(960, 600));
-    let px = Pixels::new();
-    px.set(buf.width, buf.height, buf.data);
-
     let max_w = 660.0_f32;
     let max_h = 360.0_f32;
     let scale = (max_w / buf.width.max(1) as f32)
@@ -722,23 +883,29 @@ pub fn begin_annotate_in_inbox(s: &mut InboxState, id: u64) {
         (buf.width as f32 * scale).round().max(180.0),
         (buf.height as f32 * scale).round().max(120.0),
     );
+    // Keep a stage-sized 2× Retina RGBA copy so live blur mosaic recomputes in <1ms while dragging.
+    let base_preview = buf.thumbnail(1320, 720);
+    let px = Pixels::new();
 
     s.show_settings = false;
-    s.annotating = Some(AnnotateSession {
+    let mut session = AnnotateSession {
         item_id: item.id,
         tool: ToolKind::Arrow,
         annotations: item.annotations.clone(),
         active_drag: None,
+        base_preview,
         preview_pixels: px,
         note: TextEdit::new(&item.blurb),
         add_to_todo: item.is_todo,
         stage_size,
-    });
+    };
+    session.refresh_blur_preview();
+    s.annotating = Some(session);
 }
 
 /// Persists note/annotations immediately and bakes privacy blurs + PNG encoding +
 /// clipboard copy on a background thread so saving Retina captures never freezes the UI.
-pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
+pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
     let Some(ann) = s.annotating.take() else {
         return;
     };
@@ -763,6 +930,7 @@ pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
     let export_dst = item.image_path.clone();
 
     let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Save);
     sync_notch_open_count(&s.handles, s.store.open_count());
     s.banner = Some("Saved and copied to clipboard".into());
 
@@ -778,6 +946,13 @@ pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
                     let thumb = baked.thumbnail(160, 112);
                     let px = Pixels::new();
                     px.set(thumb.width, thumb.height, thumb.data);
+                    let pin_buf = if baked.width > 1920 || baked.height > 1440 {
+                        baked.thumbnail(1920, 1440)
+                    } else {
+                        baked
+                    };
+                    let pin_px = Pixels::new();
+                    pin_px.set(pin_buf.width, pin_buf.height, pin_buf.data);
                     let updated_stats = storage_stats();
 
                     if let Some(h) = handles.get() {
@@ -787,6 +962,12 @@ pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
                             }
                             st.thumbs.insert(item_id, px);
                             st.storage_stats = updated_stats;
+                        });
+                        // If this capture is currently pinned on screen, refresh it live with the baked edits!
+                        h.pin.update(move |pin, _| {
+                            if pin.item_id == Some(item_id) {
+                                pin.pixels = Some(pin_px);
+                            }
                         });
                         h.notch.update(|n, _| n.show_toast("Saved and copied", false, 1.8));
                         h.notch.fade_in(Duration::from_millis(140));
@@ -800,11 +981,12 @@ pub fn save_annotations_and_copy(s: &mut InboxState, _tx: &mut Tx) {
     }
 }
 
-pub fn toggle_item_done(s: &mut InboxState, id: u64) {
+pub fn toggle_item_done(s: &mut InboxState, id: u64, tx: &mut Tx) {
     if let Some(item) = s.store.items.iter_mut().find(|i| i.id == id) {
         item.done = !item.done;
     }
     let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Check);
     sync_notch_open_count(&s.handles, s.store.open_count());
 }
 
@@ -820,7 +1002,7 @@ pub fn delete_item(s: &mut InboxState, id: u64) {
 }
 
 /// Copies an item's PNG image off the UI thread so large Retina files never hitch a frame.
-pub fn copy_item_image(s: &mut InboxState, id: u64, _tx: &mut Tx) {
+pub fn copy_item_image(s: &mut InboxState, id: u64, tx: &mut Tx) {
     let Some(path) = s
         .store
         .items
@@ -830,6 +1012,7 @@ pub fn copy_item_image(s: &mut InboxState, id: u64, _tx: &mut Tx) {
     else {
         return;
     };
+    trigger(tx, TactileCue::Check);
     s.banner = Some("Copied to clipboard".into());
     let handles = s.handles.clone();
     std::thread::spawn(move || {
@@ -843,7 +1026,7 @@ pub fn copy_item_image(s: &mut InboxState, id: u64, _tx: &mut Tx) {
     });
 }
 
-pub fn submit_inbox_quick_add(s: &mut InboxState) {
+pub fn submit_inbox_quick_add(s: &mut InboxState, tx: &mut Tx) {
     let text = s.quick_add.text.trim().to_owned();
     if text.is_empty() {
         return;
@@ -852,6 +1035,7 @@ pub fn submit_inbox_quick_add(s: &mut InboxState) {
         .add_item(text, Vec::new(), Some("Inbox".into()), None, None, (0, 0), true);
     s.quick_add.clear();
     let _ = save_store(&s.store);
+    trigger(tx, TactileCue::Save);
     sync_notch_open_count(&s.handles, s.store.open_count());
 }
 

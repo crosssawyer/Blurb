@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.3.0 (.dmg)</strong></a>
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.4.0 (.dmg)</strong></a>
   &nbsp;·&nbsp;
   macOS 13+ (Apple Silicon)
   &nbsp;·&nbsp;
@@ -25,14 +25,11 @@
 
 ## Install
 
-1. Download **`Blurb-v0.3.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download **`Blurb-v0.4.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
 3. On first launch, Blurb opens a short **Setup Wizard** to choose your placement, customize shortcuts, and try pulling a capture straight out of the notch.
 
-> **First open (macOS Gatekeeper):** Because builds are currently ad-hoc signed, macOS asks once before opening — open **System Settings → Privacy & Security → Open Anyway**, or run:
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/Blurb.app
-> ```
+Local builds are ad-hoc signed unless notarized with a Developer ID certificate; if macOS blocks the first launch, allow Blurb in **System Settings → Privacy & Security** or check [Releases](https://github.com/crosssawyer/Blurb/releases) for a notarized build.
 
 ---
 
@@ -68,7 +65,9 @@
 - **MacBook Notch, Top, or Bottom HUD** — Flush `y = 0` MacBook notch pop-out with GPU-antialiased concave bezel ears and automatic camera clearance, or floating Top / Bottom pills in Standard or Compact density.
 - **Drag-Out from Notch** — Grab any captured thumbnail right out of the notch (or Inbox) with half-tension resistance and a subtle bubble shake to drop the PNG straight into Slack, Mail, Keynote, GitHub, or Finder.
 - **Instant Capture → Clipboard** — Prewarmed transparent GPU reticle (`⌥⇧S`) copies immediately to your clipboard and auto-hides after 5 seconds (pauses on hover).
-- **Opt-In Blurbs & Redaction** — Press `N` to attach a quick note (`#tags`), `T` to save as a to-do, or `A` to add arrows, boxes, highlights, and irreversible privacy blurs.
+- **Opt-In Blurbs & Live Privacy Redaction** — Press `N` to attach a quick note (`#tags`), `T` to save as a to-do, or `A` to add arrows, boxes, highlights, and real-time block-pixelated privacy blurs baked irreversibly off-thread.
+- **Force Touch Haptics & Mechanical Acoustics** — Native macOS trackpad detents paired with pure-Rust procedural shutter, pop-off, latch, and keyswitch acoustics — independently adjustable (`Off · 25% · 50% · 75% · 100%`) in **Settings → General**.
+- **Experimental Notch-Docked Pin** — Optional toggle in **Settings → General** to pin a capture docked right beneath the notch as an on-top reference card.
 - **Live-Adjustable Shortcuts** — Rebind every global and post-capture key live in **Settings → Shortcuts** with macOS conflict detection.
 - **Clean Local Storage** — Captures live in `~/Documents/Blurb/Screenshots/` with automatic 7-day cleanup (`7d` / `30d` / `90d` / `Never`).
 - **Quiet Update Checks** — Checks GitHub Releases silently in the background and shows a subtle badge when a new build is ready.
@@ -112,6 +111,23 @@ cd Blurb
 ./scripts/package-dmg.sh
 ```
 
-Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.3.0-macos-arm64.dmg`.
+Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.4.0-macos-arm64.dmg`.
 
-*(Tip: create a self-signed Code Signing certificate named `Blurb Dev` in Keychain Access — or pass `SIGN_IDENTITY="Developer ID Application: ..."` — so macOS preserves Screen Recording permissions across rebuilds.)*
+## Publish a notarized DMG
+
+The Mac making the release needs a [Developer ID Application](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) signing identity in Keychain, including the matching private key. The Apple Developer Account Holder manages this certificate. For individual memberships, the holder should sign on their own Mac.
+
+Once per signing Mac, create an [app-specific password](https://support.apple.com/en-us/102654) and enter it at the secure prompt. Use the Apple Account authorized for the signing team and its Team ID from Apple Developer membership details. Keep credentials out of Git.
+
+```bash
+xcrun notarytool store-credentials blurb-notary --apple-id "YOUR_APPLE_EMAIL" --team-id "YOUR_TEAM_ID"
+```
+
+Run these from the repository root on the signing Mac with Xcode installed. Run `cargo fetch --locked` first on a fresh checkout to populate the offline build cache.
+
+```bash
+./scripts/package-dmg.sh --check
+./scripts/package-dmg.sh --release
+```
+
+The check tests Keychain and Apple notarization access without uploading the app. If several identities appear, export `SIGN_IDENTITY` with the exact certificate name for the intended team. The release command builds Blurb, signs the app and DMG, submits the DMG to Apple, attaches the accepted ticket and checks Gatekeeper. Upload only the verified DMG printed from `dist/release/` to the matching GitHub Release. The command does not publish to GitHub.

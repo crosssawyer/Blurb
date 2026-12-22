@@ -19,12 +19,13 @@ use crate::ui::notch::{
     NotchMode, NotchState, notch_bubble_matrix, notch_dimensions, notch_ear,
     notch_popout_dimensions, notch_scene_backdrop, pull_tension_layer,
 };
+use crate::ui::pin_overlay::{PinOverlayState, pin_card_content};
 use crate::ui::settings::SettingsTab;
 use crate::updates::ReleaseUpdate;
 use crate::ui::theme::{
     R_CARD, R_CTRL, R_FRAME, ThemePreset, TypeScale, chassis_shadow_ambient,
-    chassis_shadow_contact, font_label_default, font_mono_default, h_seam, inset_recess,
-    inset_top_light, keycap, style_primary_btn, style_tactile_btn, v_seam,
+    chassis_shadow_contact, font_label_default, font_mono_default, grain_overlay, h_seam,
+    inset_recess, inset_top_light, keycap, style_primary_btn, style_tactile_btn, v_seam,
 };
 
 pub type SceneEntry = (&'static str, fn(&mut InboxState));
@@ -180,10 +181,28 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
             ann.annotations = vec![
                 Annotation { kind: ToolKind::Arrow, x0: 0.25, y0: 0.28, x1: 0.48, y1: 0.44 },
                 Annotation { kind: ToolKind::Rect, x0: 0.44, y0: 0.36, x1: 0.68, y1: 0.62 },
-                Annotation { kind: ToolKind::Blur, x0: 0.16, y0: 0.66, x1: 0.42, y1: 0.74 },
+                Annotation { kind: ToolKind::Blur, x0: 0.16, y0: 0.46, x1: 0.40, y1: 0.72 },
                 Annotation { kind: ToolKind::Highlight, x0: 0.18, y0: 0.20, x1: 0.56, y1: 0.25 },
             ];
+            ann.refresh_blur_preview();
         }
+    }),
+    ("pin-overlay", |s| {
+        s.theme = ThemePreset::Charcoal;
+        let demo = synthetic_demo_screen(960, 600);
+        let px = Pixels::new();
+        px.set(demo.width, demo.height, demo.data);
+        let mut pin = PinOverlayState::new(ThemePreset::Charcoal, FontPreset::GeistSf, s.handles.clone());
+        pin.item_id = Some(4);
+        pin.image_path = Some("/tmp/demo-snap.png".into());
+        pin.pixels = Some(px);
+        pin.source_dims = (960, 600);
+        pin.base_size = PinOverlayState::initial_card_size((960, 600));
+        pin.zoom = 1.0;
+        pin.ghost_dim = false;
+        pin.hovered = true;
+        s.preview = PreviewScene::PinOverlay;
+        s.preview_pin = Some(pin);
     }),
 ];
 
@@ -202,6 +221,7 @@ pub fn render_preview_if_active(s: &InboxState) -> Option<El> {
             notch_scene_backdrop(pill, ns.theme, ns.position, ns.geom)
         }),
         PreviewScene::CaptureOverlay => s.preview_capture.as_ref().map(render_capture_preview),
+        PreviewScene::PinOverlay => s.preview_pin.as_ref().map(render_pin_preview),
         PreviewScene::None => None,
     }
 }
@@ -223,6 +243,10 @@ fn populate_demo_data(s: &mut InboxState) {
         font: FontPreset::GeistSf,
         auto_hide_secs: 5,
         auto_copy: true,
+        haptics_enabled: true,
+        sound_enabled: true,
+        sound_volume: 75,
+        experimental_pin: false,
         retention_days: 7,
         onboarding_done: true,
         keybinds: Keybinds::default(),
@@ -339,7 +363,7 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
     let ty = TypeScale::for_font(ns.font);
     let nw = ns.geom.width;
     let nh = ns.geom.height;
-    let (w, h, r_bot) = notch_popout_dimensions(&ns.mode, ns.density, ns.geom);
+    let (w, h, r_bot) = notch_popout_dimensions(&ns.mode, ns.density, ns.geom, ns.experimental_pin);
 
     let thumb = |tw: f32, th: f32| {
         let active = ns.pulling_thumb || ns.dragging_thumb;
@@ -413,6 +437,13 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                             .child(text("A").font(ty.small).color(p.text)),
                         p,
                     ))
+                    .children(ns.experimental_pin.then(|| {
+                        style_tactile_btn(
+                            row().size(22.0, 22.0).center()
+                                .child(text("P").font(ty.small).color(p.text)),
+                            p,
+                        )
+                    }))
                     .child(
                         row().size(20.0, 22.0).center()
                             .child(icon_close(10.0, p.text_muted)),
@@ -491,7 +522,15 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
                                             .child(text("Annotate").font(ty.small).color(p.text))
                                             .child(text("A").font(ty.small).color(p.text_muted)),
                                         p,
-                                    )),
+                                    ))
+                                    .children(ns.experimental_pin.then(|| {
+                                        style_tactile_btn(
+                                            row().h(26.0).px(10.0).gap(5.0).center()
+                                                .child(text("Pin").font(ty.small).color(p.text))
+                                                .child(text("P").font(ty.small).color(p.text_muted)),
+                                            p,
+                                        )
+                                    })),
                             ),
                     ),
             ),
@@ -600,7 +639,7 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
 fn render_floating_preview(ns: &NotchState) -> El {
     let p = ns.theme.palette();
     let ty = TypeScale::for_font(ns.font);
-    let (w, h) = notch_dimensions(&ns.mode, ns.density);
+    let (w, h) = notch_dimensions(&ns.mode, ns.density, ns.experimental_pin);
 
     let thumb = |tw: f32, th: f32| {
         let active = ns.pulling_thumb || ns.dragging_thumb;
@@ -682,7 +721,14 @@ fn render_floating_preview(ns: &NotchState) -> El {
                         row().size(24.0, 24.0).center()
                             .child(text("A").font(ty.small).color(p.text)),
                         p,
-                    )),
+                    ))
+                    .children(ns.experimental_pin.then(|| {
+                        style_tactile_btn(
+                            row().size(24.0, 24.0).center()
+                                .child(text("P").font(ty.small).color(p.text)),
+                            p,
+                        )
+                    })),
             )
             .child(row().size(22.0, 24.0).center().child(icon_close(10.5, p.text_muted))),
         NotchMode::Captured => row()
@@ -718,7 +764,15 @@ fn render_floating_preview(ns: &NotchState) -> El {
                                     .child(text("Annotate").font(ty.small).color(p.text))
                                     .child(text("A").font(ty.small).color(p.text_muted)),
                                 p,
-                            )),
+                            ))
+                            .children(ns.experimental_pin.then(|| {
+                                style_tactile_btn(
+                                    row().h(25.0).px(9.0).gap(5.0).center()
+                                        .child(text("Pin").font(ty.small).color(p.text))
+                                        .child(text("P").font(ty.small).color(p.text_muted)),
+                                    p,
+                                )
+                            })),
                     ),
             )
             .child(
@@ -819,5 +873,21 @@ fn render_capture_preview(cs: &CaptureOverlayState) -> El {
                             .color(p.text_secondary),
                     ),
             ),
+        )
+}
+
+fn render_pin_preview(pin: &PinOverlayState) -> El {
+    let p = pin.theme.palette();
+    el().w_full()
+        .h_full()
+        .fill(p.bg_bot)
+        .gradient(p.bg_top, p.bg_bot)
+        .child(grain_overlay(p))
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .center()
+                .child(pin_card_content(pin, true)),
         )
 }

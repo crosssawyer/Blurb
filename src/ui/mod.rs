@@ -7,6 +7,7 @@ pub mod drawer;
 pub mod icons;
 pub mod notch;
 pub mod onboarding;
+pub mod pin_overlay;
 pub mod previews;
 pub mod runtime;
 pub mod settings;

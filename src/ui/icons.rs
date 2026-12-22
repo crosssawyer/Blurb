@@ -316,3 +316,37 @@ pub fn icon_reset(size: f32, color: Color) -> El {
         .stroke_path(&head, sw, LineCap::Round, color);
     icon_canvas(size, shape)
 }
+
+/// Crisp angled pushpin icon for Pinned Floating Snaps.
+pub fn icon_pin(size: f32, color: Color) -> El {
+    let sw = (size * 0.11).clamp(1.25, 1.55);
+    let head = Path::new()
+        .move_to(p(9.2, 2.4, size))
+        .line_to(p(13.6, 6.8, size))
+        .line_to(p(11.6, 8.8, size))
+        .line_to(p(11.2, 11.0, size))
+        .line_to(p(5.0, 4.8, size))
+        .line_to(p(7.2, 4.4, size))
+        .close();
+    let shape = Shape::new()
+        .stroke_path(&head, sw, LineCap::Round, color)
+        .line(p(7.8, 8.2, size), p(2.8, 13.2, size), sw, LineCap::Round, color);
+    icon_canvas(size, shape)
+}
+
+/// Clean half-filled opacity circle for floating snap translucency control.
+pub fn icon_opacity(size: f32, color: Color) -> El {
+    let sw = (size * 0.11).clamp(1.25, 1.55);
+    let ring = Path::arc(p(8.0, 8.0, size), s(5.2, size), 0.0, TAU);
+    let half = Path::arc(
+        p(8.0, 8.0, size),
+        s(3.4, size),
+        -std::f32::consts::FRAC_PI_2,
+        std::f32::consts::PI,
+    )
+    .close();
+    let shape = Shape::new()
+        .stroke_path(&ring, sw, LineCap::Round, color)
+        .fill_path(&half, color.alpha(0.75));
+    icon_canvas(size, shape)
+}

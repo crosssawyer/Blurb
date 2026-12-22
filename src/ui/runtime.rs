@@ -12,6 +12,7 @@ use rune::{
 
 use crate::ipc::{IpcCommand, spawn_ipc_listener};
 use crate::model::{BindSlot, Keybinds, NotchGeometry, ToolKind};
+use crate::sound::{TactileCue, set_haptics_enabled, set_sound_enabled, set_sound_volume, trigger};
 use crate::storage::load_store;
 use crate::ui::actions::{
     InboxState, SharedHandles, handle_record_bind_key, hud_placement, open_inbox, open_settings,
@@ -23,6 +24,7 @@ use crate::ui::capture_overlay::{CaptureOverlayState, capture_on_key, capture_ov
 use crate::ui::drawer::drawer_view;
 use crate::ui::notch::{NOTCH_CANVAS, NotchState, notch_on_key, notch_view};
 use crate::ui::onboarding::onboarding_view;
+use crate::ui::pin_overlay::{PinOverlayState, pin_on_key, pin_overlay_view};
 use crate::ui::previews::{PREVIEW_SCENES, render_preview_if_active};
 use crate::ui::settings::settings_view;
 use crate::ui::theme::{FAMILIES, FONTS, ThemePreset};
@@ -53,22 +55,28 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             match &ev.key {
                 Key::Text(t) if t == "1" => {
                     ann.tool = ToolKind::Arrow;
+                    trigger(tx, TactileCue::Tick);
                     return true;
                 }
                 Key::Text(t) if t == "2" => {
                     ann.tool = ToolKind::Rect;
+                    trigger(tx, TactileCue::Tick);
                     return true;
                 }
                 Key::Text(t) if t == "3" => {
                     ann.tool = ToolKind::Blur;
+                    trigger(tx, TactileCue::Tick);
                     return true;
                 }
                 Key::Text(t) if t == "4" => {
                     ann.tool = ToolKind::Highlight;
+                    trigger(tx, TactileCue::Tick);
                     return true;
                 }
                 Key::Command('z') => {
-                    ann.annotations.pop();
+                    if ann.undo_last() {
+                        trigger(tx, TactileCue::Tick);
+                    }
                     return true;
                 }
                 Key::Command('\r') => {
@@ -318,8 +326,11 @@ pub fn run_gui() {
             })
             .unwrap_or(((0.0, 0.0), (1440.0, 900.0), 2.0, NotchGeometry::default()));
 
-        // Single disk read on boot — shared between InboxState and NotchState.
+        // Single disk read on boot — shared between InboxState, NotchState, and PinOverlayState.
         let initial_store = load_store();
+        set_haptics_enabled(initial_store.haptics_enabled);
+        set_sound_enabled(initial_store.sound_enabled);
+        set_sound_volume(initial_store.sound_volume);
         let start_open = start_open || !initial_store.onboarding_done;
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
@@ -328,6 +339,7 @@ pub fn run_gui() {
         let initial_font = initial_store.font;
         let initial_theme = ThemePreset::from_str(&initial_store.theme);
         let initial_keybinds = initial_store.keybinds.clone();
+        let initial_exp_pin = initial_store.experimental_pin;
 
         let init_handles = handles.clone();
         let init_store = initial_store;
@@ -376,6 +388,7 @@ pub fn run_gui() {
                 initial_auto_hide,
                 notch_geom,
                 initial_keybinds.clone(),
+                initial_exp_pin,
                 handles.clone(),
             ),
         );
@@ -396,11 +409,30 @@ pub fn run_gui() {
             CaptureOverlayState::new(primary_origin, primary_logical, primary_scale, handles.clone()),
         );
 
+        let pin_handle = app.overlay(
+            OverlaySpec::new("Blurb Pin", (352.0, 232.0), pin_overlay_view)
+                .options(OverlayOptions {
+                    display: DisplayTarget::Primary,
+                    placement: Some(PinOverlayState::docked_placement()),
+                    level: OverlayLevel::AboveStatus,
+                    input: OverlayInput::Regions,
+                    keys: KeyPolicy::OnDemand,
+                    exclude_from_capture: true,
+                    prewarm: true,
+                    ..Default::default()
+                })
+                .srgb_blend(true)
+                .on_key(pin_on_key),
+            PinOverlayState::new(initial_theme, initial_font, handles.clone()),
+        );
+
         let inbox_handle = app.handle();
         let _ = handles.set(SharedHandles {
             inbox: inbox_handle,
             notch: notch_handle,
             capture: capture_handle,
+            pin: pin_handle,
+            primary_logical,
         });
 
         if !headless {

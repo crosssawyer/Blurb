@@ -18,8 +18,9 @@ use rune::{
 };
 
 use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry};
+use crate::sound::{TactileCue, trigger};
 use crate::ui::actions::{
-    SharedHandles, open_annotate_for_id, open_inbox, promote_capture_to_todo,
+    SharedHandles, open_annotate_for_id, open_inbox, pin_capture_path, promote_capture_to_todo,
     save_note_from_notch, trigger_screen_capture,
 };
 use crate::ui::icons::icon_close;
@@ -29,7 +30,7 @@ use crate::ui::theme::{
     inset_top_light, keycap, style_primary_btn, style_tactile_btn, v_seam,
 };
 
-pub const NOTCH_CANVAS: (f32, f32) = (600.0, 220.0);
+pub const NOTCH_CANVAS: (f32, f32) = (640.0, 220.0);
 pub const NOTCH_EAR: f32 = 14.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +118,7 @@ pub struct NotchState {
     pub density: HudDensity,
     pub geom: NotchGeometry,
     pub keybinds: Keybinds,
+    pub experimental_pin: bool,
     pub mode: NotchMode,
     pub hovered: bool,
     pub open_todos: usize,
@@ -156,6 +158,7 @@ impl NotchState {
         auto_hide_secs: u64,
         geom: NotchGeometry,
         keybinds: Keybinds,
+        experimental_pin: bool,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         let timer = Some(AutoHideTimer::new(handles.clone()));
@@ -166,6 +169,7 @@ impl NotchState {
             density,
             geom,
             keybinds,
+            experimental_pin,
             mode: NotchMode::Idle,
             hovered: false,
             open_todos,
@@ -210,6 +214,7 @@ impl NotchState {
             density,
             geom,
             keybinds,
+            experimental_pin: false,
             mode: NotchMode::Idle,
             hovered: false,
             open_todos,
@@ -324,6 +329,7 @@ impl NotchState {
     }
 
     /// Tracks half-tension pull distance and pops off into a native OS drag once tension crosses threshold.
+    /// Holding `⌥` (Option) while pulling past threshold tears the capture straight off into a Pinned Floating Snap.
     pub fn on_thumb_pull_hover(&mut self, hover: &PayloadHover, tx: &mut Tx) {
         if !self.pulling_thumb {
             return;
@@ -340,13 +346,45 @@ impl NotchState {
                 && let Some(path) = self.last_capture_path.as_deref().filter(|p| !p.is_empty())
             {
                 self.pop_dir = [dx, dy];
-                tx.handoff_drag_out(DragItem::new().file(path));
+                if self.experimental_pin && tx.mods().alt {
+                    self.pulling_thumb = false;
+                    self.pull_anchor = None;
+                    self.pull_delta = [0.0, 0.0];
+                    tx.cancel_pointer();
+                    self.trigger_bubble_shake([dx, dy], 1.0);
+                    self.pin_latest_capture(tx);
+                } else {
+                    trigger(tx, TactileCue::PopOff);
+                    tx.handoff_drag_out(DragItem::new().file(path));
+                }
             }
         } else if hover.left()
             && let Some(path) = self.last_capture_path.as_deref().filter(|p| !p.is_empty())
         {
             self.pop_dir = self.pull_delta;
-            tx.handoff_drag_out(DragItem::new().file(path));
+            if self.experimental_pin && tx.mods().alt {
+                self.pulling_thumb = false;
+                self.pull_anchor = None;
+                self.pull_delta = [0.0, 0.0];
+                tx.cancel_pointer();
+                self.pin_latest_capture(tx);
+            } else {
+                trigger(tx, TactileCue::PopOff);
+                tx.handoff_drag_out(DragItem::new().file(path));
+            }
+        }
+    }
+
+    pub fn pin_latest_capture(&mut self, tx: &mut Tx) {
+        if let Some(path) = self.last_capture_path.clone().filter(|p| !p.is_empty()) {
+            trigger(tx, TactileCue::Pin);
+            pin_capture_path(
+                &self.handles,
+                self.last_capture_id,
+                path,
+                self.last_capture_dims,
+            );
+            self.collapse_to_idle();
         }
     }
 
@@ -416,11 +454,13 @@ pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match s.mode {
         NotchMode::Captured => match &ev.key {
             Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_note) => {
+                trigger(tx, TactileCue::Tick);
                 s.enter_note_composer(true);
                 true
             }
             Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_todo) => {
                 if let Some(id) = s.last_capture_id {
+                    trigger(tx, TactileCue::Check);
                     s.open_todos = promote_capture_to_todo(&s.handles, id);
                     s.show_toast("Added to To-Dos", false, 1.8);
                 }
@@ -428,9 +468,14 @@ pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Key::Text(t) if t.eq_ignore_ascii_case(&s.keybinds.hud_annotate) => {
                 if let Some(id) = s.last_capture_id {
+                    trigger(tx, TactileCue::Tick);
                     open_annotate_for_id(&s.handles, id);
                     s.collapse_to_idle();
                 }
+                true
+            }
+            Key::Text(t) if s.experimental_pin && t.eq_ignore_ascii_case(&s.keybinds.hud_pin) => {
+                s.pin_latest_capture(tx);
                 true
             }
             Key::Escape => {
@@ -460,7 +505,7 @@ pub fn notch_on_key(s: &mut NotchState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-pub fn submit_notch_note(s: &mut NotchState, _tx: &mut Tx) {
+pub fn submit_notch_note(s: &mut NotchState, tx: &mut Tx) {
     let blurb = s.note_input.text.trim().to_owned();
     if blurb.is_empty() {
         s.collapse_to_idle();
@@ -468,6 +513,7 @@ pub fn submit_notch_note(s: &mut NotchState, _tx: &mut Tx) {
     }
     let attach_id = s.last_capture_id;
     let open_count = save_note_from_notch(&s.handles, attach_id, blurb);
+    trigger(tx, TactileCue::Save);
     s.open_todos = open_count;
     s.note_input.clear();
     let msg = if attach_id.is_some() {
@@ -580,7 +626,8 @@ fn thumb_slot_rect(s: &NotchState) -> (f32, f32, f32, f32) {
     match s.position {
         HudPosition::Notch => {
             let nh = even(s.geom.height.clamp(28.0, 44.0));
-            let (w, h, _) = notch_popout_dimensions(&s.mode, s.density, s.geom);
+            let (w, h, _) =
+                notch_popout_dimensions(&s.mode, s.density, s.geom, s.experimental_pin);
             let left = (cw - w) * 0.5;
             match s.density {
                 HudDensity::Compact => (left + 25.0, h * 0.5, 26.0, 19.0),
@@ -588,7 +635,7 @@ fn thumb_slot_rect(s: &NotchState) -> (f32, f32, f32, f32) {
             }
         }
         HudPosition::Top => {
-            let (w, h) = notch_dimensions(&s.mode, s.density);
+            let (w, h) = notch_dimensions(&s.mode, s.density, s.experimental_pin);
             let left = (cw - w) * 0.5;
             if s.density == HudDensity::Compact {
                 (left + 26.0, 8.0 + h * 0.5, 32.0, 24.0)
@@ -597,7 +644,7 @@ fn thumb_slot_rect(s: &NotchState) -> (f32, f32, f32, f32) {
             }
         }
         HudPosition::Bottom => {
-            let (w, h) = notch_dimensions(&s.mode, s.density);
+            let (w, h) = notch_dimensions(&s.mode, s.density, s.experimental_pin);
             let left = (cw - w) * 0.5;
             let top = ch - 16.0 - h;
             if s.density == HudDensity::Compact {
@@ -692,13 +739,13 @@ pub fn notch_ear(left: bool) -> El {
 }
 
 /// Dimensions of the floating Bottom-Center pill.
-pub fn notch_dimensions(mode: &NotchMode, density: HudDensity) -> (f32, f32) {
+pub fn notch_dimensions(mode: &NotchMode, density: HudDensity, show_pin: bool) -> (f32, f32) {
     match mode {
         NotchMode::Idle => (156.0, 34.0),
         NotchMode::Hover => (268.0, 38.0),
         NotchMode::Captured => match density {
-            HudDensity::Standard => (462.0, 78.0),
-            HudDensity::Compact => (248.0, 40.0),
+            HudDensity::Standard => (if show_pin { 516.0 } else { 462.0 }, 78.0),
+            HudDensity::Compact => (if show_pin { 282.0 } else { 248.0 }, 40.0),
         },
         NotchMode::NoteComposer => (468.0, 128.0),
         NotchMode::Toast { .. } => (268.0, 38.0),
@@ -710,6 +757,7 @@ pub fn notch_popout_dimensions(
     mode: &NotchMode,
     density: HudDensity,
     geom: NotchGeometry,
+    show_pin: bool,
 ) -> (f32, f32, f32) {
     let nw = even(geom.width.clamp(160.0, 240.0));
     let nh = even(geom.height.clamp(28.0, 44.0));
@@ -718,9 +766,17 @@ pub fn notch_popout_dimensions(
         NotchMode::Hover => (even((nw + 148.0).max(340.0)), nh + 46.0, 18.0),
         NotchMode::Captured => match density {
             // Sideways Dynamic Island wings — zero vertical drop below the menu bar!
-            HudDensity::Compact => (nw + 256.0, nh.max(34.0), 12.0),
+            HudDensity::Compact => (nw + if show_pin { 290.0 } else { 256.0 }, nh.max(34.0), 12.0),
             // Expanded pop-out tray dropping smoothly below the hardware camera housing.
-            HudDensity::Standard => (even((nw + 260.0).max(452.0)), nh + 78.0, 20.0),
+            HudDensity::Standard => (
+                even(if show_pin {
+                    (nw + 314.0).max(506.0)
+                } else {
+                    (nw + 260.0).max(452.0)
+                }),
+                nh + 78.0,
+                20.0,
+            ),
         },
         NotchMode::NoteComposer => (even((nw + 272.0).max(464.0)), nh + 108.0, 20.0),
         NotchMode::Toast { .. } => (even((nw + 128.0).max(320.0)), nh + 40.0, 18.0),
@@ -749,12 +805,13 @@ fn notch_popout_view(s: &NotchState) -> El {
     let ty = TypeScale::for_font(s.font);
     let nw = even(s.geom.width.clamp(160.0, 240.0));
     let nh = even(s.geom.height.clamp(28.0, 44.0));
-    let (w, h, r_bot) = notch_popout_dimensions(&s.mode, s.density, s.geom);
+    let (w, h, r_bot) = notch_popout_dimensions(&s.mode, s.density, s.geom, s.experimental_pin);
 
     let k_capture = s.keybinds.display(BindSlot::Capture);
     let k_note = s.keybinds.display(BindSlot::HudNote);
     let k_todo = s.keybinds.display(BindSlot::HudTodo);
     let k_ann = s.keybinds.display(BindSlot::HudAnnotate);
+    let k_pin = s.keybinds.display(BindSlot::HudPin);
 
     let swap = Transition::opacity()
         .combined(Transition::offset(0.0, -6.0))
@@ -854,7 +911,10 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .size(22.0, 22.0)
                             .center()
                             .press_scale(0.94)
-                            .on_press(|s: &mut NotchState| s.enter_note_composer(true))
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                trigger(tx, TactileCue::Tick);
+                                s.enter_note_composer(true);
+                            })
                             .child(text(k_note.clone()).font(ty.small).color(p.primary_text)),
                         p,
                     ))
@@ -867,8 +927,9 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .size(22.0, 22.0)
                             .center()
                             .press_scale(0.94)
-                            .on_press(|s: &mut NotchState| {
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                 if let Some(id) = s.last_capture_id {
+                                    trigger(tx, TactileCue::Check);
                                     s.open_todos = promote_capture_to_todo(&s.handles, id);
                                     s.show_toast("Added to To-Dos", false, 1.8);
                                 }
@@ -885,8 +946,9 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .size(22.0, 22.0)
                             .center()
                             .press_scale(0.94)
-                            .on_press(|s: &mut NotchState| {
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                 if let Some(id) = s.last_capture_id {
+                                    trigger(tx, TactileCue::Tick);
                                     open_annotate_for_id(&s.handles, id);
                                     s.collapse_to_idle();
                                 }
@@ -894,6 +956,23 @@ fn notch_popout_view(s: &NotchState) -> El {
                             .child(text(k_ann.clone()).font(ty.small).color(p.text)),
                         p,
                     ))
+                    .children(s.experimental_pin.then(|| {
+                        style_tactile_btn(
+                            row()
+                                .key("cap-c-pin")
+                                .hit()
+                                .role("button")
+                                .label("Pin below notch")
+                                .size(22.0, 22.0)
+                                .center()
+                                .press_scale(0.94)
+                                .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                    s.pin_latest_capture(tx);
+                                })
+                                .child(text(k_pin.clone()).font(ty.small).color(p.text)),
+                            p,
+                        )
+                    }))
                     .child(
                         row()
                             .key("cap-c-dismiss")
@@ -1015,8 +1094,9 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                 .gap(5.0)
                                                 .center()
                                                 .press_scale(0.97)
-                                                .on_press(|s: &mut NotchState| {
-                                                    s.enter_note_composer(true)
+                                                .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                                    trigger(tx, TactileCue::Tick);
+                                                    s.enter_note_composer(true);
                                                 })
                                                 .child(
                                                     text("Note")
@@ -1040,8 +1120,9 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                 .gap(5.0)
                                                 .center()
                                                 .press_scale(0.97)
-                                                .on_press(|s: &mut NotchState| {
+                                                .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                                     if let Some(id) = s.last_capture_id {
+                                                        trigger(tx, TactileCue::Check);
                                                         s.open_todos = promote_capture_to_todo(
                                                             &s.handles, id,
                                                         );
@@ -1064,8 +1145,9 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                 .gap(5.0)
                                                 .center()
                                                 .press_scale(0.97)
-                                                .on_press(|s: &mut NotchState| {
+                                                .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                                     if let Some(id) = s.last_capture_id {
+                                                        trigger(tx, TactileCue::Tick);
                                                         open_annotate_for_id(&s.handles, id);
                                                         s.collapse_to_idle();
                                                     }
@@ -1077,7 +1159,30 @@ fn notch_popout_view(s: &NotchState) -> El {
                                                     text(k_ann.clone()).font(ty.small).color(p.text_muted),
                                                 ),
                                             p,
-                                        )),
+                                        ))
+                                        .children(s.experimental_pin.then(|| {
+                                            style_tactile_btn(
+                                                row()
+                                                    .key("cap-pin")
+                                                    .hit()
+                                                    .role("button")
+                                                    .h(26.0)
+                                                    .px(10.0)
+                                                    .gap(5.0)
+                                                    .center()
+                                                    .press_scale(0.97)
+                                                    .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                                        s.pin_latest_capture(tx);
+                                                    })
+                                                    .child(text("Pin").font(ty.small).color(p.text))
+                                                    .child(
+                                                        text(k_pin.clone())
+                                                            .font(ty.small)
+                                                            .color(p.text_muted),
+                                                    ),
+                                                p,
+                                            )
+                                        })),
                                 ),
                         ),
                 )
@@ -1281,11 +1386,12 @@ fn notch_popout_view(s: &NotchState) -> El {
 fn floating_pill_view(s: &NotchState) -> El {
     let p = s.theme.palette();
     let ty = TypeScale::for_font(s.font);
-    let (w, h) = notch_dimensions(&s.mode, s.density);
+    let (w, h) = notch_dimensions(&s.mode, s.density, s.experimental_pin);
     let k_capture = s.keybinds.display(BindSlot::Capture);
     let k_note = s.keybinds.display(BindSlot::HudNote);
     let k_todo = s.keybinds.display(BindSlot::HudTodo);
     let k_ann = s.keybinds.display(BindSlot::HudAnnotate);
+    let k_pin = s.keybinds.display(BindSlot::HudPin);
 
     let swap = Transition::opacity()
         .combined(Transition::scale(0.98))
@@ -1358,7 +1464,10 @@ fn floating_pill_view(s: &NotchState) -> El {
                             .size(24.0, 24.0)
                             .center()
                             .press_scale(0.95)
-                            .on_press(|s: &mut NotchState| s.enter_note_composer(true))
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                trigger(tx, TactileCue::Tick);
+                                s.enter_note_composer(true);
+                            })
                             .child(text(k_note.clone()).font(ty.small).color(p.primary_text)),
                         p,
                     ))
@@ -1371,8 +1480,9 @@ fn floating_pill_view(s: &NotchState) -> El {
                             .size(24.0, 24.0)
                             .center()
                             .press_scale(0.95)
-                            .on_press(|s: &mut NotchState| {
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                 if let Some(id) = s.last_capture_id {
+                                    trigger(tx, TactileCue::Check);
                                     s.open_todos = promote_capture_to_todo(&s.handles, id);
                                     s.show_toast("Added to To-Dos", false, 1.8);
                                 }
@@ -1389,15 +1499,33 @@ fn floating_pill_view(s: &NotchState) -> El {
                             .size(24.0, 24.0)
                             .center()
                             .press_scale(0.95)
-                            .on_press(|s: &mut NotchState| {
+                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                 if let Some(id) = s.last_capture_id {
+                                    trigger(tx, TactileCue::Tick);
                                     open_annotate_for_id(&s.handles, id);
                                     s.collapse_to_idle();
                                 }
                             })
                             .child(text(k_ann.clone()).font(ty.small).color(p.text)),
                         p,
-                    )),
+                    ))
+                    .children(s.experimental_pin.then(|| {
+                        style_tactile_btn(
+                            row()
+                                .key("cap-c-pin")
+                                .hit()
+                                .role("button")
+                                .label("Pin below notch")
+                                .size(24.0, 24.0)
+                                .center()
+                                .press_scale(0.95)
+                                .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                    s.pin_latest_capture(tx);
+                                })
+                                .child(text(k_pin.clone()).font(ty.small).color(p.text)),
+                            p,
+                        )
+                    })),
             )
             .child(
                 row()
@@ -1465,7 +1593,10 @@ fn floating_pill_view(s: &NotchState) -> El {
                                         .gap(5.0)
                                         .center()
                                         .press_scale(0.97)
-                                        .on_press(|s: &mut NotchState| s.enter_note_composer(true))
+                                        .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                            trigger(tx, TactileCue::Tick);
+                                            s.enter_note_composer(true);
+                                        })
                                         .child(
                                             text("Note")
                                                 .font(ty.small)
@@ -1488,8 +1619,9 @@ fn floating_pill_view(s: &NotchState) -> El {
                                         .gap(5.0)
                                         .center()
                                         .press_scale(0.97)
-                                        .on_press(|s: &mut NotchState| {
+                                        .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                             if let Some(id) = s.last_capture_id {
+                                                trigger(tx, TactileCue::Check);
                                                 s.open_todos =
                                                     promote_capture_to_todo(&s.handles, id);
                                                 s.show_toast("Added to To-Dos", false, 1.8);
@@ -1509,8 +1641,9 @@ fn floating_pill_view(s: &NotchState) -> El {
                                         .gap(5.0)
                                         .center()
                                         .press_scale(0.97)
-                                        .on_press(|s: &mut NotchState| {
+                                        .on_press(|s: &mut NotchState, tx: &mut Tx| {
                                             if let Some(id) = s.last_capture_id {
+                                                trigger(tx, TactileCue::Tick);
                                                 open_annotate_for_id(&s.handles, id);
                                                 s.collapse_to_idle();
                                             }
@@ -1518,7 +1651,26 @@ fn floating_pill_view(s: &NotchState) -> El {
                                         .child(text("Annotate").font(ty.small).color(p.text))
                                         .child(text(k_ann).font(ty.small).color(p.text_muted)),
                                     p,
-                                )),
+                                ))
+                                .children(s.experimental_pin.then(|| {
+                                    style_tactile_btn(
+                                        row()
+                                            .key("cap-pin")
+                                            .hit()
+                                            .role("button")
+                                            .h(25.0)
+                                            .px(9.0)
+                                            .gap(5.0)
+                                            .center()
+                                            .press_scale(0.97)
+                                            .on_press(|s: &mut NotchState, tx: &mut Tx| {
+                                                s.pin_latest_capture(tx);
+                                            })
+                                            .child(text("Pin").font(ty.small).color(p.text))
+                                            .child(text(k_pin).font(ty.small).color(p.text_muted)),
+                                        p,
+                                    )
+                                })),
                         ),
                 )
                 .child(
