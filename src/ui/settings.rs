@@ -2,18 +2,19 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, spacer, text};
 
-use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition};
+use crate::model::{BindSlot, FontPreset, HudDensity, HudFinish, HudPosition};
 use crate::storage::{data_dir, format_bytes, open_data_dir};
 use crate::ui::actions::{
     InboxState, clear_completed_items, copy_mcp_config, preview_hud, reset_keybinds,
-    set_auto_hide_secs, set_font, set_hud_density, set_hud_position, set_retention_days,
-    set_sound_level, set_theme, toggle_auto_copy, toggle_experimental_pin, toggle_haptics,
-    toggle_recording_bind,
+    set_auto_hide_secs, set_font, set_hud_density, set_hud_finish, set_hud_position,
+    set_retention_days, set_sound_level, set_theme, toggle_auto_copy, toggle_experimental_pin,
+    toggle_haptics, toggle_recording_bind, toggle_show_in_dock,
 };
 use crate::ui::icons::{
     icon_appearance, icon_arrow_left, icon_folder, icon_keyboard, icon_play, icon_reset,
     icon_sliders, icon_terminal,
 };
+use crate::ui::materials::{finish_bottom_rim, material_layer};
 use crate::ui::theme::{
     APP_VERSION, Palette, R_CARD, R_CTRL, SPRING_SNAPPY, ThemePreset, TypeScale, banner_bar,
     button_contact_shadow, grain_overlay, h_seam, inset_recess, inset_top_light, seg_button,
@@ -704,9 +705,38 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         style_tactile_btn(exp_pin_toggle_base, p)
     };
 
+    let dock_on = s.store.show_in_dock;
+    let dock_toggle_base = row()
+        .key("set-show-dock")
+        .role("switch")
+        .checked(dock_on)
+        .h(27.0)
+        .px(12.0)
+        .center()
+        .press_scale(0.97)
+        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_show_in_dock(s, tx))
+        .child(
+            text(if dock_on { "On" } else { "Off" })
+                .font(ty.label)
+                .color(if dock_on { p.primary_text } else { p.text_secondary }),
+        );
+    let dock_toggle = if dock_on {
+        style_primary_btn(dock_toggle_base, p)
+    } else {
+        style_tactile_btn(dock_toggle_base, p)
+    };
+
     let options_card = style_card(
         col()
             .w_full()
+            .child(setting_row(
+                "Show in Dock & ⌘Tab",
+                "Open your to-do inbox from the Dock, ⌘Tab, or Spotlight",
+                dock_toggle,
+                p,
+                ty,
+            ))
+            .child(h_seam(p))
             .child(setting_row(
                 "Post-capture style",
                 "Full card or condensed single-line pill",
@@ -797,6 +827,94 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         .child(options_card)
 }
 
+fn finish_swatch_card(
+    key: &'static str,
+    swatch_key: &'static str,
+    finish: HudFinish,
+    detail: &'static str,
+    active: bool,
+    p: Palette,
+    ty: TypeScale,
+) -> El {
+    let mut mini_pill = el()
+        .w_full()
+        .h(26.0)
+        .radius(13.0)
+        .continuous_corners()
+        .clip_rounded(13.0)
+        .fill(Color::srgb_u8(16, 17, 22))
+        .border_gradient(
+            1.0,
+            Color::WHITE.alpha(0.18),
+            finish_bottom_rim(finish),
+        );
+    if let Some(mat) = material_layer(swatch_key, finish, None, 1.0, 1.05, false, [13.0; 4]) {
+        mini_pill = mini_pill.child(mat);
+    }
+    mini_pill = mini_pill.child(
+        row()
+            .w_full()
+            .h_full()
+            .center()
+            .child(
+                el().w(42.0)
+                    .h(3.5)
+                    .radius(1.75)
+                    .fill(Color::WHITE.alpha(0.84)),
+            ),
+    );
+
+    let preview = col()
+        .w_full()
+        .h(46.0)
+        .px(8.0)
+        .center()
+        .radius(5.5)
+        .continuous_corners()
+        .clip_rounded(5.5)
+        .fill(Color::srgb_u8(11, 13, 18))
+        .border(1.0, p.border_strong)
+        .child(mini_pill);
+
+    let mut card = col()
+        .key(key)
+        .role("button")
+        .label(finish.label())
+        .grow(1.0)
+        .padding(8.0)
+        .gap(5.0)
+        .items_center()
+        .radius(R_CARD)
+        .continuous_corners()
+        .press_scale(0.98)
+        .motion(SPRING_SNAPPY)
+        .on_press(move |s: &mut InboxState, tx: &mut Tx| set_hud_finish(s, finish, tx));
+
+    if active {
+        card = card
+            .fill(p.panel_bot)
+            .gradient(p.panel_top, p.panel_bot)
+            .border(1.5, p.accent)
+            .box_shadow(inset_top_light(p))
+            .box_shadow(button_contact_shadow(p));
+    } else {
+        card = card
+            .fill(p.panel_bot)
+            .gradient(p.panel_top, p.panel_bot)
+            .hover(p.surface)
+            .border_gradient(1.0, p.border_top, p.border_bot)
+            .box_shadow(inset_top_light(p));
+    }
+
+    card.child(preview)
+        .child(
+            text(finish.short_label())
+                .font(ty.label)
+                .color(if active { p.text } else { p.text_secondary }),
+        )
+        .child(text(detail).font(ty.small).color(p.text_muted))
+}
+
 fn appearance_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
     let section_fg = if s.theme == ThemePreset::MatteClay {
         p.header_text
@@ -872,6 +990,37 @@ fn appearance_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 )),
         );
 
+    let finishes_row = row()
+        .w_full()
+        .gap(10.0)
+        .child(finish_swatch_card(
+            "set-finish-clean",
+            "swatch-clean",
+            HudFinish::Clean,
+            "Classic matte",
+            s.store.hud_finish == HudFinish::Clean,
+            p,
+            ty,
+        ))
+        .child(finish_swatch_card(
+            "set-finish-afterburner",
+            "swatch-afterburner",
+            HudFinish::TitaniumAfterburner,
+            "Brushed titanium",
+            s.store.hud_finish == HudFinish::TitaniumAfterburner,
+            p,
+            ty,
+        ))
+        .child(finish_swatch_card(
+            "set-finish-caustic",
+            "swatch-caustic",
+            HudFinish::MetallicCaustic,
+            "PVD liquid metal",
+            s.store.hud_finish == HudFinish::MetallicCaustic,
+            p,
+            ty,
+        ));
+
     col()
         .w_full()
         .gap(16.0)
@@ -881,6 +1030,13 @@ fn appearance_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                 .gap(8.0)
                 .child(text("Surface finish").font(ty.label).color(section_fg))
                 .child(themes_row),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(text("Capture & Notch finish").font(ty.label).color(section_fg))
+                .child(finishes_row),
         )
         .child(
             col()

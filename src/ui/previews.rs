@@ -9,12 +9,13 @@ use rune::{
 
 use crate::imaging::synthetic_demo_screen;
 use crate::model::{
-    Annotation, CaptureItem, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry,
-    StoreData, ToolKind, unix_now,
+    Annotation, CaptureItem, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds,
+    NotchGeometry, StoreData, ToolKind, unix_now,
 };
 use crate::ui::actions::{InboxState, PreviewScene, begin_annotate_in_inbox};
-use crate::ui::capture_overlay::CaptureOverlayState;
+use crate::ui::capture_overlay::{CaptureOverlayState, capture_hint_pill};
 use crate::ui::icons::icon_close;
+use crate::ui::materials::{finish_bottom_rim, material_layer};
 use crate::ui::notch::{
     NotchMode, NotchState, notch_bubble_matrix, notch_dimensions, notch_ear,
     notch_popout_dimensions, notch_scene_backdrop, pull_tension_layer,
@@ -24,7 +25,7 @@ use crate::ui::settings::SettingsTab;
 use crate::updates::ReleaseUpdate;
 use crate::ui::theme::{
     R_CARD, R_CTRL, R_FRAME, ThemePreset, TypeScale, chassis_shadow_ambient,
-    chassis_shadow_contact, font_label_default, font_mono_default, grain_overlay, h_seam,
+    chassis_shadow_contact, font_mono_default, grain_overlay, h_seam,
     inset_recess, inset_top_light, keycap, style_primary_btn, style_tactile_btn, v_seam,
 };
 
@@ -164,14 +165,25 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
         )
     }),
     ("capture", |s| {
-        let mut cs = CaptureOverlayState::new((0.0, 0.0), (720.0, 500.0), 2.0, s.handles.clone());
-        let demo = synthetic_demo_screen(1440, 1000);
-        let px = Pixels::new();
-        px.set(demo.width, demo.height, demo.data);
-        cs.preview_pixels = Some(px);
-        cs.selection = Some([110.0, 92.0, 460.0, 276.0]);
-        s.preview = PreviewScene::CaptureOverlay;
-        s.preview_capture = Some(cs);
+        setup_capture_scene(s, HudFinish::Clean);
+    }),
+    ("capture-afterburner", |s| {
+        setup_capture_scene(s, HudFinish::TitaniumAfterburner);
+    }),
+    ("capture-caustic", |s| {
+        setup_capture_scene(s, HudFinish::MetallicCaustic);
+    }),
+    ("notch-afterburner", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard);
+        if let Some(ns) = &mut s.preview_notch {
+            ns.finish = HudFinish::TitaniumAfterburner;
+        }
+    }),
+    ("notch-caustic", |s| {
+        setup_notch_scene(s, PreviewScene::NotchCaptured, NotchMode::Captured, ThemePreset::Charcoal, HudPosition::Notch, HudDensity::Standard);
+        if let Some(ns) = &mut s.preview_notch {
+            ns.finish = HudFinish::MetallicCaustic;
+        }
     }),
     ("annotate", |s| {
         s.theme = ThemePreset::Charcoal;
@@ -239,6 +251,7 @@ fn populate_demo_data(s: &mut InboxState) {
         next_id: 5,
         hud_position: HudPosition::Bottom,
         hud_density: HudDensity::Standard,
+        hud_finish: HudFinish::Clean,
         theme: s.theme.as_str().to_owned(),
         font: FontPreset::GeistSf,
         auto_hide_secs: 5,
@@ -247,6 +260,7 @@ fn populate_demo_data(s: &mut InboxState) {
         sound_enabled: true,
         sound_volume: 75,
         experimental_pin: false,
+        show_in_dock: true,
         retention_days: 7,
         onboarding_done: true,
         keybinds: Keybinds::default(),
@@ -607,15 +621,36 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
         _ => el().w_full().h_full(),
     };
 
-    let body = el()
+    let mut body = el()
         .size(w, h)
         .corners([0.0, 0.0, r_bot, r_bot])
         .continuous_corners()
         .clip_corners([0.0, 0.0, r_bot, r_bot])
         .fill(Color::BLACK)
-        .border_sides([0.0, 1.0, 1.0, 1.0], Color::WHITE.alpha(0.08))
-        .box_shadow(Shadow::core_animation(0.0, 10.0, 24.0, Color::BLACK.alpha(0.45)))
-        .child(inner);
+        .border_sides(
+            [0.0, 1.0, 1.0, 1.0],
+            if ns.finish == HudFinish::Clean {
+                Color::WHITE.alpha(0.08)
+            } else {
+                finish_bottom_rim(ns.finish)
+            },
+        )
+        .box_shadow(Shadow::core_animation(0.0, 10.0, 24.0, Color::BLACK.alpha(0.45)));
+    if let Some(mat) = material_layer(
+        "preview-notch-material",
+        ns.finish,
+        None,
+        1.0,
+        0.88,
+        false,
+        [0.0, 0.0, r_bot, r_bot],
+    ) {
+        body = body.child(mat.mask_linear(
+            std::f32::consts::PI,
+            [(0.0, 0.0), (0.32, 1.0), (1.0, 1.0)],
+        ));
+    }
+    let body = body.child(inner);
 
     let mut root = el().w_full().h_full().child(
         col()
@@ -843,6 +878,17 @@ fn render_floating_preview(ns: &NotchState) -> El {
     }
 }
 
+fn setup_capture_scene(s: &mut InboxState, finish: HudFinish) {
+    let mut cs = CaptureOverlayState::new(finish, (0.0, 0.0), (720.0, 500.0), 2.0, s.handles.clone());
+    let demo = synthetic_demo_screen(1440, 1000);
+    let px = Pixels::new();
+    px.set(demo.width, demo.height, demo.data);
+    cs.preview_pixels = Some(px);
+    cs.selection = Some([110.0, 92.0, 460.0, 276.0]);
+    s.preview = PreviewScene::CaptureOverlay;
+    s.preview_capture = Some(cs);
+}
+
 fn render_capture_preview(cs: &CaptureOverlayState) -> El {
     let p = ThemePreset::Charcoal.palette();
     let [sx, sy, sw, sh] = cs.selection.unwrap_or([120.0, 96.0, 440.0, 270.0]);
@@ -865,15 +911,15 @@ fn render_capture_preview(cs: &CaptureOverlayState) -> El {
                 .child(text("880 × 540").font(font_mono_default()).color(p.text)),
         )
         .child(
-            col().pin(Some(0.0), None, Some(0.0), Some(28.0)).items_center().child(
-                row().h(30.0).px(12.0).center_y().radius(R_FRAME)
-                    .fill(p.panel_translucent).border(1.0, p.border_strong)
-                    .child(
-                        text("Drag to capture  ·  Esc to cancel")
-                            .font(font_label_default())
-                            .color(p.text_secondary),
-                    ),
-            ),
+            col()
+                .pin(Some(0.0), None, Some(0.0), Some(28.0))
+                .items_center()
+                .child(capture_hint_pill(
+                    cs.finish,
+                    &cs.pointer,
+                    cs.display_logical_size,
+                    false,
+                )),
         )
 }
 

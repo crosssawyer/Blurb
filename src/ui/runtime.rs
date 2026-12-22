@@ -22,6 +22,7 @@ use crate::ui::actions::{
 use crate::ui::annotate::annotate_view;
 use crate::ui::capture_overlay::{CaptureOverlayState, capture_on_key, capture_overlay_view};
 use crate::ui::drawer::drawer_view;
+use crate::ui::materials::material_prewarm_shaders;
 use crate::ui::notch::{NOTCH_CANVAS, NotchState, notch_on_key, notch_view};
 use crate::ui::onboarding::onboarding_view;
 use crate::ui::pin_overlay::{PinOverlayState, pin_on_key, pin_overlay_view};
@@ -303,8 +304,14 @@ pub fn run_gui() {
         )
     });
     let start_open = std::env::args().any(|a| a == "--open") || headless;
+    let boot_store = if headless {
+        crate::model::StoreData::default()
+    } else {
+        load_store()
+    };
+    let accessory = !headless && !boot_store.show_in_dock;
 
-    rune::run_windows_with(RunOptions { accessory: !headless }, move |displays| {
+    rune::run_windows_with(RunOptions { accessory }, move |displays| {
         let handles = Arc::new(OnceLock::<SharedHandles>::new());
         let (primary_origin, primary_logical, primary_scale, notch_geom) = displays
             .iter()
@@ -327,7 +334,7 @@ pub fn run_gui() {
             .unwrap_or(((0.0, 0.0), (1440.0, 900.0), 2.0, NotchGeometry::default()));
 
         // Single disk read on boot — shared between InboxState, NotchState, and PinOverlayState.
-        let initial_store = load_store();
+        let initial_store = boot_store;
         set_haptics_enabled(initial_store.haptics_enabled);
         set_sound_enabled(initial_store.sound_enabled);
         set_sound_volume(initial_store.sound_volume);
@@ -335,6 +342,7 @@ pub fn run_gui() {
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
         let initial_density = initial_store.hud_density;
+        let initial_finish = initial_store.hud_finish;
         let initial_auto_hide = initial_store.auto_hide_secs;
         let initial_font = initial_store.font;
         let initial_theme = ThemePreset::from_str(&initial_store.theme);
@@ -359,6 +367,18 @@ pub fn run_gui() {
         let mut app = App::new(inbox_spec)
             .init(move || InboxState::from_store(init_store, init_handles.clone()))
             .titlebar(Titlebar::new(46.0))
+            .standard_menus()
+            .on_reopen(|s, _has_visible, _| {
+                s.annotating = None;
+                s.show_settings = false;
+                s.reload_from_disk();
+                if let Some(h) = s.handles.get() {
+                    h.inbox.open();
+                    h.inbox.focus();
+                }
+                true
+            })
+            .prewarm_shaders(material_prewarm_shaders())
             .keep_running();
 
         if !start_open {
@@ -385,6 +405,7 @@ pub fn run_gui() {
                 initial_font,
                 initial_pos,
                 initial_density,
+                initial_finish,
                 initial_auto_hide,
                 notch_geom,
                 initial_keybinds.clone(),
@@ -405,8 +426,15 @@ pub fn run_gui() {
                     prewarm: true,
                     ..Default::default()
                 })
+                .srgb_blend(true)
                 .on_key(capture_on_key),
-            CaptureOverlayState::new(primary_origin, primary_logical, primary_scale, handles.clone()),
+            CaptureOverlayState::new(
+                initial_finish,
+                primary_origin,
+                primary_logical,
+                primary_scale,
+                handles.clone(),
+            ),
         );
 
         let pin_handle = app.overlay(

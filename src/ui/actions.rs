@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::{
     Align, AppHandle, ClipboardContent, ClipboardImage, Key, KeyEvent, OverlayHandle,
@@ -17,7 +17,7 @@ use rune::{
 
 use crate::imaging::{RgbaBuffer, png_dimensions, synthetic_demo_screen};
 use crate::model::{
-    BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, StoreData, ToolKind,
+    BindSlot, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, StoreData, ToolKind,
     extract_hashtags, format_shortcut_keycaps,
 };
 use crate::platform::{
@@ -193,8 +193,13 @@ impl InboxState {
         set_sound_enabled(self.store.sound_enabled);
         set_sound_volume(self.store.sound_volume);
         let exp_pin = self.store.experimental_pin;
+        let finish = self.store.hud_finish;
         if let Some(h) = self.handles.get() {
-            h.notch.update(move |n, _| n.experimental_pin = exp_pin);
+            h.notch.update(move |n, _| {
+                n.experimental_pin = exp_pin;
+                n.finish = finish;
+            });
+            h.capture.update(move |c, _| c.finish = finish);
         }
         self.rebuild_filtered_cache();
         self.refresh_thumbnails_async();
@@ -383,6 +388,7 @@ pub(crate) fn demo_preview_thumb() -> Pixels {
 pub fn preview_hud(s: &mut InboxState) {
     let pos = s.hud_position;
     let density = s.store.hud_density;
+    let finish = s.store.hud_finish;
     let theme = s.theme;
     let font = s.store.font;
     let hide_secs = if s.store.auto_hide_secs > 0 {
@@ -428,6 +434,7 @@ pub fn preview_hud(s: &mut InboxState) {
         h.notch.update(move |n, _| {
             n.position = pos;
             n.density = density;
+            n.finish = finish;
             n.theme = theme;
             n.font = font;
             n.last_capture_id = capture_id;
@@ -493,6 +500,18 @@ pub fn set_hud_density(s: &mut InboxState, next: HudDensity) {
     s.store.hud_density = next;
     save_store_async(&s.store);
     preview_hud(s);
+}
+
+pub fn set_hud_finish(s: &mut InboxState, next: HudFinish, tx: &mut Tx) {
+    s.store.hud_finish = next;
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Tick);
+    if let Some(h) = s.handles.get() {
+        h.notch.update(move |n, _| n.finish = next);
+        h.capture.update(move |c, _| c.finish = next);
+    }
+    preview_hud(s);
+    s.banner = Some(format!("Capture & Notch finish set to {}", next.label()));
 }
 
 pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
@@ -586,6 +605,21 @@ pub fn toggle_experimental_pin(s: &mut InboxState, tx: &mut Tx) {
     });
 }
 
+pub fn toggle_show_in_dock(s: &mut InboxState, tx: &mut Tx) {
+    s.store.show_in_dock = !s.store.show_in_dock;
+    let enabled = s.store.show_in_dock;
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Tick);
+    if let Some(h) = s.handles.get() {
+        h.inbox.set_dock_icon(enabled);
+    }
+    s.banner = Some(if enabled {
+        "Showing Blurb in Dock & ⌘Tab switcher".into()
+    } else {
+        "Menu bar only (hidden from Dock)".into()
+    });
+}
+
 pub fn copy_mcp_config(s: &mut InboxState, tx: &mut Tx) {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
@@ -655,14 +689,22 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
 
     s.selection = None;
     if let Some(h) = handles.get() {
+        // Release keyboard focus immediately on mouse-up so the user can paste & type in
+        // their active app with zero delay.
+        h.capture.release_keys();
         h.capture.hide();
     }
 
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(24));
-
+        // Let the capture overlay frame order out while concurrently preparing dirs & store.
+        let settle_start = Instant::now();
         let _ = ensure_dirs();
         let mut store = load_store();
+        let elapsed = settle_start.elapsed();
+        if elapsed < Duration::from_millis(20) {
+            std::thread::sleep(Duration::from_millis(20) - elapsed);
+        }
+
         let auto_copy = store.auto_copy;
         let auto_hide = store.auto_hide_secs as f64;
         let id = store.next_id.max(1);
@@ -683,11 +725,21 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
         // Tactile mechanical shutter click immediately as the frame lands.
         play_sound(TactileCue::Shutter);
 
+        // Push PNG onto NSPasteboard immediately via Rune's native clipboard path BEFORE
+        // thumbnail decoding, disk metadata writes, or storage stats so ⌘V works right away.
+        // Only fall back to AppleScript if native PNG decoding failed (avoids a slow 200ms
+        // osascript process overwriting the pasteboard mid-paste).
         if auto_copy {
-            let clip_path = exported_path.clone();
-            std::thread::spawn(move || {
-                let _ = copy_png_file_to_clipboard(&clip_path);
-            });
+            if let (Some(img), Some(h)) = (ClipboardImage::from_png(png_bytes.clone()), handles.get()) {
+                h.notch.update(move |_, tx| {
+                    tx.copy_rich(ClipboardContent::new("").with_image(img));
+                });
+            } else {
+                let clip_path = exported_path.clone();
+                std::thread::spawn(move || {
+                    let _ = copy_png_file_to_clipboard(&clip_path);
+                });
+            }
         }
 
         // APFS clone / OS copy avoids duplicating multi-MB PNG bytes in RAM.
@@ -708,8 +760,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
             false,
         );
         let open_count = store.open_count();
-        let _ = save_store(&store);
-        let updated_stats = storage_stats();
+        save_store_async(&store);
 
         let thumb_px = RgbaBuffer::from_png_bytes(&png_bytes).ok().map(|buf| {
             let thumb = buf.thumbnail(160, 112);
@@ -718,35 +769,13 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
             px
         });
 
-        let clip_img = if auto_copy {
-            ClipboardImage::from_png(png_bytes)
-        } else {
-            None
-        };
-
         if let Some(h) = handles.get() {
             let item_id = item.id;
-            let inbox_thumb = thumb_px.clone();
-            // Move the already-loaded `store` straight into InboxState — zero JSON re-read on main thread.
-            h.inbox.update(move |st, _| {
-                st.store = store;
-                st.rebuild_filtered_cache();
-                st.storage_stats = updated_stats;
-                if let Some(t) = inbox_thumb {
-                    st.thumbs.insert(item_id, t);
-                }
-                st.banner = Some(if auto_copy {
-                    format!("Captured {px_w}×{px_h} · Copied to clipboard")
-                } else {
-                    format!("Captured {px_w}×{px_h}")
-                });
-            });
-
             let exported_path_str = exported_path.to_string_lossy().into_owned();
+            let notch_thumb = thumb_px.clone();
+            // Reveal the post-capture HUD WITHOUT calling `request_keys()` so the user's
+            // active app keeps keyboard focus uninterrupted for instant ⌘V + typing.
             h.notch.update(move |n, tx| {
-                if let Some(img) = clip_img {
-                    tx.copy_rich(ClipboardContent::new("").with_image(img));
-                }
                 crate::sound::haptic(tx, TactileCue::Shutter.haptic());
                 n.open_todos = open_count;
                 n.auto_hide_secs = auto_hide as u64;
@@ -754,7 +783,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 n.last_capture_path = Some(exported_path_str);
                 n.last_capture_dims = (px_w, px_h);
                 n.last_capture_app = source_app;
-                n.last_thumb = thumb_px;
+                n.last_thumb = notch_thumb;
                 n.pulling_thumb = false;
                 n.pull_anchor = None;
                 n.pull_delta = [0.0, 0.0];
@@ -764,7 +793,22 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 n.schedule_auto_hide(auto_hide);
             });
             h.notch.fade_in(Duration::from_millis(140));
-            h.notch.request_keys();
+
+            let updated_stats = storage_stats();
+            // Move the already-loaded `store` straight into InboxState — zero JSON re-read on main thread.
+            h.inbox.update(move |st, _| {
+                st.store = store;
+                st.rebuild_filtered_cache();
+                st.storage_stats = updated_stats;
+                if let Some(t) = thumb_px {
+                    st.thumbs.insert(item_id, t);
+                }
+                st.banner = Some(if auto_copy {
+                    format!("Captured {px_w}×{px_h} · Copied to clipboard")
+                } else {
+                    format!("Captured {px_w}×{px_h}")
+                });
+            });
         }
     });
 }
@@ -880,7 +924,6 @@ pub fn pin_capture_path(
                 trigger(tx, TactileCue::Pin);
             });
             h.pin.fade_in(Duration::from_millis(140));
-            h.pin.request_keys();
         }
     });
 }
@@ -912,8 +955,9 @@ pub fn copy_pin_image(s: &mut PinOverlayState, tx: &mut Tx) {
             h.pin.update(move |_, tx| {
                 tx.copy_rich(ClipboardContent::new("").with_image(img));
             });
+        } else {
+            let _ = copy_png_file_to_clipboard(Path::new(&path));
         }
-        let _ = copy_png_file_to_clipboard(Path::new(&path));
         std::thread::sleep(Duration::from_millis(1100));
         if let Some(h) = handles.get() {
             h.pin.update(|p, _| p.copied_flash = false);
@@ -1040,8 +1084,13 @@ pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
                 let baked = raw_buf.with_annotations(&annotations);
                 if let Ok(png) = baked.encode_png() {
                     let _ = fs::write(&dst, &png);
-                    let clip_img = ClipboardImage::from_png(png);
-                    let _ = copy_png_file_to_clipboard(Path::new(&dst));
+                    if let (Some(img), Some(h)) = (ClipboardImage::from_png(png), handles.get()) {
+                        h.inbox.update(move |_, tx| {
+                            tx.copy_rich(ClipboardContent::new("").with_image(img));
+                        });
+                    } else {
+                        let _ = copy_png_file_to_clipboard(Path::new(&dst));
+                    }
                     let thumb = baked.thumbnail(160, 112);
                     let px = Pixels::new();
                     px.set(thumb.width, thumb.height, thumb.data);
@@ -1055,10 +1104,7 @@ pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
                     let updated_stats = storage_stats();
 
                     if let Some(h) = handles.get() {
-                        h.inbox.update(move |st, tx| {
-                            if let Some(img) = clip_img {
-                                tx.copy_rich(ClipboardContent::new("").with_image(img));
-                            }
+                        h.inbox.update(move |st, _| {
                             st.thumbs.insert(item_id, px);
                             st.storage_stats = updated_stats;
                         });
@@ -1122,8 +1168,9 @@ pub fn copy_item_image(s: &mut InboxState, id: u64, tx: &mut Tx) {
             h.inbox.update(move |_, tx| {
                 tx.copy_rich(ClipboardContent::new("").with_image(img));
             });
+        } else {
+            let _ = copy_png_file_to_clipboard(Path::new(&path));
         }
-        let _ = copy_png_file_to_clipboard(Path::new(&path));
     });
 }
 

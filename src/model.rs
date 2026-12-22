@@ -367,6 +367,48 @@ impl HudDensity {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HudFinish {
+    #[default]
+    Clean,
+    TitaniumAfterburner,
+    MetallicCaustic,
+}
+
+impl HudFinish {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::TitaniumAfterburner => "afterburner",
+            Self::MetallicCaustic => "caustic",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "afterburner" | "titanium_afterburner" => Self::TitaniumAfterburner,
+            "caustic" | "metallic_caustic" => Self::MetallicCaustic,
+            _ => Self::Clean,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Clean => "Clean",
+            Self::TitaniumAfterburner => "Titanium Afterburner",
+            Self::MetallicCaustic => "Metallic Caustic",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Clean => "Clean",
+            Self::TitaniumAfterburner => "Afterburner",
+            Self::MetallicCaustic => "Metallic Caustic",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontPreset {
     #[default]
     GeistSf,
@@ -604,6 +646,7 @@ pub struct StoreData {
     pub next_id: u64,
     pub hud_position: HudPosition,
     pub hud_density: HudDensity,
+    pub hud_finish: HudFinish,
     pub theme: String,
     pub font: FontPreset,
     pub auto_hide_secs: u64,
@@ -616,6 +659,8 @@ pub struct StoreData {
     pub sound_volume: u8,
     /// Experimental: allow pinning captures docked below the notch (`false` by default).
     pub experimental_pin: bool,
+    /// Show Blurb in the macOS Dock & ⌘Tab switcher alongside the menu bar icon (`true` by default).
+    pub show_in_dock: bool,
     /// Auto-delete items & screenshots older than this many days (`0` = keep forever).
     pub retention_days: u64,
     /// Set to `true` once the user completes or skips the first-run Setup Wizard.
@@ -630,6 +675,7 @@ impl Default for StoreData {
             next_id: 1,
             hud_position: HudPosition::Bottom,
             hud_density: HudDensity::Standard,
+            hud_finish: HudFinish::Clean,
             theme: "charcoal".into(),
             font: FontPreset::GeistSf,
             auto_hide_secs: 5,
@@ -638,6 +684,7 @@ impl Default for StoreData {
             sound_enabled: true,
             sound_volume: 75,
             experimental_pin: false,
+            show_in_dock: true,
             retention_days: 7,
             onboarding_done: false,
             keybinds: Keybinds::default(),
@@ -720,6 +767,7 @@ impl StoreData {
             ("next_id".into(), Value::Uint(self.next_id.max(1))),
             ("hud_position".into(), Value::String(self.hud_position.as_str().into())),
             ("hud_density".into(), Value::String(self.hud_density.as_str().into())),
+            ("hud_finish".into(), Value::String(self.hud_finish.as_str().into())),
             ("theme".into(), Value::String(self.theme.clone())),
             ("font".into(), Value::String(self.font.as_str().into())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
@@ -728,6 +776,7 @@ impl StoreData {
             ("sound_enabled".into(), Value::Bool(self.sound_enabled)),
             ("sound_volume".into(), Value::Uint(u64::from(self.sound_volume))),
             ("experimental_pin".into(), Value::Bool(self.experimental_pin)),
+            ("show_in_dock".into(), Value::Bool(self.show_in_dock)),
             ("retention_days".into(), Value::Uint(self.retention_days)),
             ("onboarding_done".into(), Value::Bool(self.onboarding_done)),
             ("keybinds".into(), self.keybinds.to_json()),
@@ -760,6 +809,10 @@ impl StoreData {
             .and_then(Value::as_str)
             .map(HudDensity::from_str)
             .unwrap_or_default();
+        let hud_finish = get("hud_finish")
+            .and_then(Value::as_str)
+            .map(HudFinish::from_str)
+            .unwrap_or_default();
         let theme = get("theme")
             .and_then(Value::as_str)
             .unwrap_or("charcoal")
@@ -787,6 +840,9 @@ impl StoreData {
         let experimental_pin = get("experimental_pin")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let show_in_dock = get("show_in_dock")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         let retention_days = get("retention_days")
             .and_then(Value::as_u64)
             .unwrap_or(7);
@@ -800,6 +856,7 @@ impl StoreData {
             next_id,
             hud_position,
             hud_density,
+            hud_finish,
             theme,
             font,
             auto_hide_secs,
@@ -808,6 +865,7 @@ impl StoreData {
             sound_enabled,
             sound_volume,
             experimental_pin,
+            show_in_dock,
             retention_days,
             onboarding_done,
             keybinds,

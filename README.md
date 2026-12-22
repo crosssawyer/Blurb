@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.4.0 (.dmg)</strong></a>
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.5.0 (.dmg)</strong></a>
   &nbsp;·&nbsp;
   macOS 13+ (Apple Silicon)
   &nbsp;·&nbsp;
@@ -25,7 +25,7 @@
 
 ## Install
 
-1. Download **`Blurb-v0.4.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download **`Blurb-v0.5.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
 3. On first launch, Blurb opens a short **Setup Wizard** to choose your placement, customize shortcuts, and try pulling a capture straight out of the notch.
 
@@ -111,7 +111,7 @@ cd Blurb
 ./scripts/package-dmg.sh
 ```
 
-Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.4.0-macos-arm64.dmg`.
+Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.5.0-macos-arm64.dmg`.
 
 ## Publish a notarized DMG
 

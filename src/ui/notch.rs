@@ -12,18 +12,19 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rune::{
-    Color, Cursor, Cx, DragItem, DragOutcome, DragPayload, El, Key, KeyEvent, PayloadDragOutcome,
-    PayloadHover, Pixels, Shadow, SurfaceFit, SystemMaterial, TextEdit, Transition, Tx, col, el,
-    row, spacer, text, text_input,
+    Color, Cursor, Cx, DragItem, DragOutcome, DragPayload, El, Key, KeyEvent, Live,
+    PayloadDragOutcome, PayloadHover, Pixels, Shadow, SurfaceFit, SystemMaterial, TextEdit,
+    Transition, Tx, col, el, row, spacer, text, text_input,
 };
 
-use crate::model::{BindSlot, FontPreset, HudDensity, HudPosition, Keybinds, NotchGeometry};
+use crate::model::{BindSlot, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, NotchGeometry};
 use crate::sound::{TactileCue, trigger};
 use crate::ui::actions::{
     SharedHandles, open_annotate_for_id, open_inbox, pin_capture_path, promote_capture_to_todo,
     save_note_from_notch, trigger_screen_capture,
 };
 use crate::ui::icons::icon_close;
+use crate::ui::materials::{finish_bottom_rim, material_layer};
 use crate::ui::theme::{
     Palette, R_CARD, R_CTRL, R_FRAME, SPRING_NOTCH, SPRING_SNAPPY, ThemePreset, TypeScale,
     chassis_shadow_ambient, chassis_shadow_contact, grain_overlay, h_seam, inset_recess,
@@ -116,11 +117,14 @@ pub struct NotchState {
     pub font: FontPreset,
     pub position: HudPosition,
     pub density: HudDensity,
+    pub finish: HudFinish,
     pub geom: NotchGeometry,
     pub keybinds: Keybinds,
     pub experimental_pin: bool,
     pub mode: NotchMode,
     pub hovered: bool,
+    /// Live element-local pointer coordinates for zero-rebuild GPU shader specular tracking.
+    pub pointer: Live<[f32; 2]>,
     pub open_todos: usize,
     pub last_capture_id: Option<u64>,
     pub last_capture_path: Option<String>,
@@ -155,6 +159,7 @@ impl NotchState {
         font: FontPreset,
         position: HudPosition,
         density: HudDensity,
+        finish: HudFinish,
         auto_hide_secs: u64,
         geom: NotchGeometry,
         keybinds: Keybinds,
@@ -167,11 +172,13 @@ impl NotchState {
             font,
             position,
             density,
+            finish,
             geom,
             keybinds,
             experimental_pin,
             mode: NotchMode::Idle,
             hovered: false,
+            pointer: Live::new([NOTCH_CANVAS.0 * 0.5, 0.0]),
             open_todos,
             last_capture_id: None,
             last_capture_path: None,
@@ -212,11 +219,13 @@ impl NotchState {
             font,
             position,
             density,
+            finish: HudFinish::Clean,
             geom,
             keybinds,
             experimental_pin: false,
             mode: NotchMode::Idle,
             hovered: false,
+            pointer: Live::new([NOTCH_CANVAS.0 * 0.5, 0.0]),
             open_todos,
             last_capture_id: None,
             last_capture_path: None,
@@ -418,10 +427,16 @@ impl NotchState {
         self.dragging_thumb = true;
         self.cancel_auto_hide();
         self.trigger_bubble_shake(dir, 1.0);
+        if let Some(h) = self.handles.get() {
+            h.notch.release_keys();
+        }
     }
 
     pub fn on_thumb_drag_end(&mut self, outcome: DragOutcome) {
         self.dragging_thumb = false;
+        if let Some(h) = self.handles.get() {
+            h.notch.release_keys();
+        }
         match outcome {
             DragOutcome::Copied | DragOutcome::Moved | DragOutcome::Linked => {
                 self.show_toast("Dropped capture", false, 1.5);
@@ -1332,7 +1347,7 @@ fn notch_popout_view(s: &NotchState) -> El {
             ),
     };
 
-    let body = el()
+    let mut body = el()
         .key("notch-body")
         .hit()
         .size(w, h)
@@ -1340,10 +1355,41 @@ fn notch_popout_view(s: &NotchState) -> El {
         .continuous_corners()
         .clip_corners([0.0, 0.0, r_bot, r_bot])
         .fill(Color::BLACK)
-        .border_sides([0.0, 1.0, 1.0, 1.0], Color::WHITE.alpha(0.08))
+        .border_sides(
+            [0.0, 1.0, 1.0, 1.0],
+            if s.finish == HudFinish::Clean {
+                Color::WHITE.alpha(0.08)
+            } else {
+                finish_bottom_rim(s.finish)
+            },
+        )
         .motion(SPRING_NOTCH)
         .box_shadow(Shadow::core_animation(0.0, 10.0, 24.0, Color::BLACK.alpha(0.45)))
-        .child(inner);
+        .on_pointer_move_local(|s: &mut NotchState, pt, tx| {
+            let cur = s.pointer.get();
+            s.pointer.set([
+                cur[0] + (pt.x - cur[0]) * 0.14,
+                cur[1] + (pt.y - cur[1]) * 0.14,
+            ]);
+            tx.live_only();
+        });
+    if let Some(mat_bg) = material_layer(
+        "notch-material-bg",
+        s.finish,
+        Some(&s.pointer),
+        w,
+        0.95,
+        true,
+        [0.0, 0.0, r_bot, r_bot],
+    ) {
+        // Blend smoothly out of true #000000 at the top bezel so the hardware notch
+        // and concave ears have zero seam while the brushed metal glows below.
+        body = body.child(mat_bg.mask_linear(
+            std::f32::consts::PI,
+            [(0.0, 0.0), (0.32, 1.0), (1.0, 1.0)],
+        ));
+    }
+    let body = body.child(inner);
 
     let notch_unit = row()
         .key("notch-shell")
@@ -1384,7 +1430,11 @@ fn notch_popout_view(s: &NotchState) -> El {
 
 /// Floating bottom-center matte hardware pill.
 fn floating_pill_view(s: &NotchState) -> El {
-    let p = s.theme.palette();
+    let p = if s.finish == HudFinish::Clean {
+        s.theme.palette()
+    } else {
+        ThemePreset::Charcoal.palette()
+    };
     let ty = TypeScale::for_font(s.font);
     let (w, h) = notch_dimensions(&s.mode, s.density, s.experimental_pin);
     let k_capture = s.keybinds.display(BindSlot::Capture);
@@ -1802,7 +1852,7 @@ fn floating_pill_view(s: &NotchState) -> El {
             ),
     };
 
-    let chassis = el()
+    let mut chassis = el()
         .key("notch-chassis")
         .w_full()
         .h_full()
@@ -1811,10 +1861,41 @@ fn floating_pill_view(s: &NotchState) -> El {
         .clip_rounded(R_FRAME)
         .fill(p.panel_translucent)
         .gradient(p.panel_top.alpha(0.96), p.panel_bot.alpha(0.96))
-        .border_gradient(1.0, p.border_top, p.border_bot)
+        .border_gradient(
+            1.0,
+            if s.finish == HudFinish::Clean {
+                p.border_top
+            } else {
+                Color::WHITE.alpha(0.20)
+            },
+            if s.finish == HudFinish::Clean {
+                p.border_bot
+            } else {
+                finish_bottom_rim(s.finish)
+            },
+        )
         .box_shadow(inset_top_light(p))
         .motion(SPRING_NOTCH)
-        .child(inner);
+        .on_pointer_move_local(|s: &mut NotchState, pt, tx| {
+            let cur = s.pointer.get();
+            s.pointer.set([
+                cur[0] + (pt.x - cur[0]) * 0.14,
+                cur[1] + (pt.y - cur[1]) * 0.14,
+            ]);
+            tx.live_only();
+        });
+    if let Some(mat_bg) = material_layer(
+        "hud-pill-material-bg",
+        s.finish,
+        Some(&s.pointer),
+        w,
+        0.95,
+        true,
+        [R_FRAME; 4],
+    ) {
+        chassis = chassis.child(mat_bg);
+    }
+    let chassis = chassis.child(inner);
 
     let shell = el()
         .key("notch-shell")
