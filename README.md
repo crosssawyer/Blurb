@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.5.0 (.dmg)</strong></a>
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v0.6.0 (.dmg)</strong></a>
   &nbsp;·&nbsp;
   macOS 13+ (Apple Silicon)
   &nbsp;·&nbsp;
@@ -25,7 +25,7 @@
 
 ## Install
 
-1. Download **`Blurb-v0.5.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download **`Blurb-v0.6.0-macos-arm64.dmg`** from [Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
 3. On first launch, Blurb opens a short **Setup Wizard** to choose your placement, customize shortcuts, and try pulling a capture straight out of the notch.
 
@@ -67,7 +67,7 @@ Local builds are ad-hoc signed unless notarized with a Developer ID certificate;
 - **Instant Capture → Clipboard** — Prewarmed transparent GPU reticle (`⌥⇧S`) copies immediately to your clipboard and auto-hides after 5 seconds (pauses on hover).
 - **Opt-In Blurbs & Live Privacy Redaction** — Press `N` to attach a quick note (`#tags`), `T` to save as a to-do, or `A` to add arrows, boxes, highlights, and real-time block-pixelated privacy blurs baked irreversibly off-thread.
 - **Force Touch Haptics & Mechanical Acoustics** — Native macOS trackpad detents paired with pure-Rust procedural shutter, pop-off, latch, and keyswitch acoustics — independently adjustable (`Off · 25% · 50% · 75% · 100%`) in **Settings → General**.
-- **Experimental Notch-Docked Pin** — Optional toggle in **Settings → General** to pin a capture docked right beneath the notch as an on-top reference card.
+- **Experimental Notch-Docked Pin** — Optional toggle in **Settings → Experimental** to pin a capture docked right beneath the notch as an on-top reference card.
 - **Live-Adjustable Shortcuts** — Rebind every global and post-capture key live in **Settings → Shortcuts** with macOS conflict detection.
 - **Clean Local Storage** — Captures live in `~/Documents/Blurb/Screenshots/` with automatic 7-day cleanup (`7d` / `30d` / `90d` / `Never`).
 - **Quiet Update Checks** — Checks GitHub Releases silently in the background and shows a subtle badge when a new build is ready.
@@ -111,7 +111,7 @@ cd Blurb
 ./scripts/package-dmg.sh
 ```
 
-Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.5.0-macos-arm64.dmg`.
+Builds `target/release/blurb`, generates `AppIcon.icns`, signs `dist/Blurb.app`, and packages `dist/Blurb-v0.6.0-macos-arm64.dmg`.
 
 ## Publish a notarized DMG
 

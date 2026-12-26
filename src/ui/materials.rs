@@ -18,6 +18,12 @@ use crate::model::HudFinish;
 ///   compression pulses, chemiluminescent blue-violet outer burn, and rising thermal shimmer
 /// - Smoothly damped viewing-angle anisotropic reflection tilting gently across the brushed
 ///   titanium & iridescent heat-temper bands as you move your pointer
+/// Uniform slots:
+/// - `rune_param(0u)`, `rune_param(1u)`: pointer x, y (logical px)
+/// - `rune_param(2u)`: display/surface width (logical px; <= 1.0 falls back to auto-sweep)
+/// - `rune_param(3u)`: `intensity` multiplier (`1.0` pill, `0.95` notch, `0.52` dragging)
+/// - `rune_param(4u)`: `animated` (`1.0` live motion, `0.0` static preview swatch)
+/// - `rune_param(5u)`: `arrive_pulse` (`0.0` steady state, `1.0 -> 0.0` arrival ignition flare)
 const TITANIUM_AFTERBURNER_WGSL: &str = r#"
 fn hash11(p: f32) -> f32 {
     return fract(sin(p * 127.1 + 311.7) * 43758.5453123);
@@ -42,6 +48,7 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let has_ptr = disp_w > 1.0;
     let cursor_nx = select(0.50, clamp(rune_param(0u) / disp_w, 0.0, 1.0), has_ptr);
     let k = clamp(rune_param(3u), 0.25, 1.4);
+    let arrive = clamp(rune_param(5u), 0.0, 1.0);
 
     // 1. Dark brushed aerospace titanium substrate + subtle machined petal micro-grooves
     let grain = brushed_titanium_grain(px);
@@ -80,8 +87,13 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
         + vec3<f32>(0.96, 0.78, 0.46) * mark_straw  * 0.36) * oxide_catch;
 
     // 3. Anchored real supersonic afterburner plume (centered, pulsing in place — never teleports!)
-    let thrust_breathe = 0.84 + 0.16 * sin(t * 2.1) + 0.06 * sin(t * 5.7);
+    let ignite = 1.0 + arrive * 0.95;
+    let thrust_breathe = (0.84 + 0.16 * sin(t * 2.1) + 0.06 * sin(t * 5.7)) * ignite;
     let turbine_hum = 0.92 + 0.08 * sin(t * 13.5) * cos(t * 8.3);
+
+    // Outward ignition shock-ring sweeping from center across the titanium on screenshot arrival
+    let ring_r = (1.0 - arrive) * 0.92;
+    let ring_wave = exp(-pow((r_heat - ring_r) * 11.0, 2.0)) * arrive * (1.0 - arrive * 0.22);
 
     // Outward travelling supersonic exhaust shimmer radiating cleanly from the anchored throat
     let axial_wave = 0.78 + 0.22 * sin(r_heat * 26.0 - t * 6.2);
@@ -89,18 +101,18 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let plasma_blue = exp(-bottom_d * 3.6) * exp(-cx_centered * cx_centered * 11.5) * thrust_breathe;
 
     // 3 subtle anchored standing Mach compression nodes symmetrically aligned along the throat
-    let m0 = exp(-bottom_d * 10.5) * exp(-cx_centered * cx_centered * 64.0) * (0.82 + 0.18 * sin(t * 4.4));
+    let m0 = exp(-bottom_d * 10.5) * exp(-cx_centered * cx_centered * 64.0) * (0.82 + 0.18 * sin(t * 4.4)) * ignite;
     let m1 = exp(-bottom_d * 8.2) * (
         exp(-pow(cx_centered - 0.095, 2.0) * 85.0) + exp(-pow(cx_centered + 0.095, 2.0) * 85.0)
-    ) * (0.76 + 0.24 * sin(t * 4.4 - 1.3));
+    ) * (0.76 + 0.24 * sin(t * 4.4 - 1.3)) * ignite;
 
     // Incandescent nozzle lip glow
-    let throat_hot = exp(-bottom_d * 19.0) * exp(-cx_centered * cx_centered * 28.0);
-    let throat_amber = exp(-bottom_d * 10.5) * exp(-cx_centered * cx_centered * 14.0);
+    let throat_hot = exp(-bottom_d * 19.0) * exp(-cx_centered * cx_centered * 28.0) * ignite;
+    let throat_amber = exp(-bottom_d * 10.5) * exp(-cx_centered * cx_centered * 14.0) * ignite;
 
-    let afterburn = (vec3<f32>(0.34, 0.56, 1.00) * (plasma_outer * 0.36 + plasma_blue * 0.42)
+    let afterburn = (vec3<f32>(0.34, 0.56, 1.00) * (plasma_outer * 0.36 + plasma_blue * 0.42 + ring_wave * 0.88)
         + vec3<f32>(0.48, 0.24, 0.82) * plasma_outer * 0.20
-        + vec3<f32>(1.00, 0.96, 0.90) * (m0 * 0.52 + throat_hot * 0.78)
+        + vec3<f32>(1.00, 0.96, 0.90) * (m0 * 0.52 + throat_hot * 0.78 + ring_wave * 0.65)
         + vec3<f32>(1.00, 0.62, 0.26) * (m1 * 0.30 + throat_amber * 0.42)) * turbine_hum;
 
     // Brushed titanium grain reflects both overhead specular light and the afterburner glow below
@@ -144,6 +156,7 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let has_ptr = disp_w > 1.0;
     let cursor_nx = select(0.50, clamp(rune_param(0u) / disp_w, 0.0, 1.0), has_ptr);
     let k = clamp(rune_param(3u), 0.25, 1.4);
+    let arrive = clamp(rune_param(5u), 0.0, 1.0);
 
     // 1. Dark PVD brushed titanium / smoked steel interior
     let grain = brushed_pvd_grain(px);
@@ -173,12 +186,19 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let crest = exp(-bottom_d * 11.5) * exp(-dx * dx * 18.0) * (0.88 + 0.12 * ripple);
     let hot_lip = exp(-bottom_d * 19.5) * exp(-dx * dx * 40.0);
 
-    let caustic = vec3<f32>(0.50, 0.60, 0.88) * wash * 0.48
+    // Outward pearl-silver caustic arrival wave expanding across the PVD metal on screenshot capture
+    let arrive_r = (1.0 - arrive) * 0.78;
+    let arrive_d = abs(abs(uv.x - 0.5) - arrive_r);
+    let arrive_wave = exp(-arrive_d * arrive_d * 65.0) * arrive * (0.75 + 0.25 * smoothstep(0.15, 1.0, uv.y));
+    let boost = 1.0 + arrive * 0.85;
+
+    let caustic = (vec3<f32>(0.50, 0.60, 0.88) * wash * 0.48
         + vec3<f32>(0.42, 0.54, 0.82) * counter_wash * 0.28
         + vec3<f32>(0.42, 0.82, 0.92) * flank_l * 0.26
         + vec3<f32>(0.70, 0.50, 0.90) * flank_r * 0.24
         + vec3<f32>(0.90, 0.94, 1.00) * crest * 0.80
-        + vec3<f32>(1.00, 1.00, 1.00) * hot_lip * 0.66;
+        + vec3<f32>(1.00, 1.00, 1.00) * hot_lip * 0.66) * boost
+        + vec3<f32>(0.92, 0.96, 1.00) * arrive_wave * 0.95;
 
     // Brushed grain visibly catches the upward caustic reflection
     let grain_catch = 1.0 + grain * (0.26 + 0.38 * smoothstep(0.28, 1.0, uv.y));
@@ -213,10 +233,12 @@ pub fn material_prewarm_shaders() -> [ShaderSpec; 2] {
 
 /// Builds a pinned GPU material layer for a housing (Capture pill, MacBook Notch, Floating HUD,
 /// or static Settings swatch). Returns `None` for `HudFinish::Clean` (zero GPU overhead).
+#[allow(clippy::too_many_arguments)]
 pub fn material_layer(
     key: &'static str,
     finish: HudFinish,
     pointer: Option<&Live<[f32; 2]>>,
+    arrive_pulse: Option<&Live<f32>>,
     display_w: f32,
     intensity: f32,
     animated: bool,
@@ -240,6 +262,10 @@ pub fn material_layer(
         .uniform_f32(display_w)
         .uniform_f32(intensity)
         .uniform_f32(if animated { 1.0 } else { 0.0 });
+    shader = match arrive_pulse {
+        Some(pulse) => shader.live_f32(pulse),
+        None => shader.uniform_f32(0.0),
+    };
 
     Some(
         el().key(key)

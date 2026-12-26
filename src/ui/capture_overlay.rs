@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 
 use rune::{
-    Color, Cursor, Cx, El, Key, KeyEvent, Live, Phase, Pixels, SurfaceFit, SystemMaterial, Tx,
-    col, el, row, text,
+    Color, Cursor, Cx, El, Key, KeyEvent, Live, Phase, Pixels, Spring, SpringPair, SurfaceFit,
+    SystemMaterial, Transition, Tx, col, el, row, text,
 };
 
 use crate::model::HudFinish;
@@ -50,6 +50,7 @@ pub fn capture_hint_pill(
         "capture-hint-material",
         finish,
         Some(pointer),
+        None,
         display_size.0,
         intensity,
         true,
@@ -99,6 +100,9 @@ pub fn capture_hint_pill(
 }
 
 pub struct CaptureOverlayState {
+    /// True while the capture reticle is actively shown; false while hidden/prewarmed so
+    /// Rune's `OverlaySpec::animate_reveal()` plays the full spring+blur entrance on every hotkey press.
+    pub active: bool,
     /// Optional synthetic backdrop used only in headless `--scene capture` previews.
     pub preview_pixels: Option<Pixels>,
     pub finish: HudFinish,
@@ -120,6 +124,7 @@ impl CaptureOverlayState {
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
         Self {
+            active: false,
             preview_pixels: None,
             finish,
             display_origin,
@@ -133,16 +138,22 @@ impl CaptureOverlayState {
     }
 
     pub fn reset_for_live_capture(&mut self) {
+        self.active = true;
         self.preview_pixels = None;
         self.selection = None;
         self.source_app = None;
+        if let Some(h) = self.handles.get() {
+            h.capture.set_follow_pointer(true);
+        }
     }
 }
 
 pub fn capture_on_key(s: &mut CaptureOverlayState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
+        s.active = false;
         s.selection = None;
         if let Some(h) = s.handles.get() {
+            h.capture.set_follow_pointer(true);
             h.capture.release_keys();
             h.capture.hide();
         }
@@ -151,10 +162,14 @@ pub fn capture_on_key(s: &mut CaptureOverlayState, ev: &KeyEvent, _tx: &mut Tx) 
     false
 }
 
-pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlayState>) -> El {
+pub fn capture_overlay_view(s: &CaptureOverlayState, cx: &mut Cx<CaptureOverlayState>) -> El {
     let p = ThemePreset::Charcoal.palette();
-    let (dw, dh) = s.display_logical_size;
     let scrim = Color::BLACK.alpha(0.32);
+    let live_scale = cx.env().scale.max(1.0);
+
+    if !s.active && s.preview_pixels.is_none() {
+        return el().key("capture-root").w_full().h_full();
+    }
 
     let mut root = el()
         .key("capture-root")
@@ -162,6 +177,12 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
         .h_full()
         .hit()
         .cursor(Cursor::Crosshair)
+        .on_screen_layout(|s: &mut CaptureOverlayState, rect: [f32; 4]| {
+            if rect[2] > 1.0 && rect[3] > 1.0 {
+                s.display_origin = (rect[0], rect[1]);
+                s.display_logical_size = (rect[2], rect[3]);
+            }
+        })
         .on_pointer_move_local(|s: &mut CaptureOverlayState, pt, tx| {
             let cur = s.pointer.get();
             s.pointer.set([
@@ -174,7 +195,26 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
             tx.instant();
             if drag.cancelled() {
                 s.selection = None;
+                if let Some(h) = s.handles.get() {
+                    h.capture.set_follow_pointer(true);
+                }
                 return;
+            }
+            if drag.phase == Phase::Down {
+                if let Some(h) = s.handles.get() {
+                    h.capture.set_follow_pointer(false);
+                }
+            }
+            let scale = tx.scale().max(1.0);
+            s.display_scale = scale;
+            if drag.w > 1.0 && drag.h > 1.0 {
+                s.display_logical_size = (drag.w, drag.h);
+            }
+            if let Some((sx_px, sy_px)) = drag.screen_point() {
+                s.display_origin = (
+                    (sx_px as f32 / scale) - drag.x,
+                    (sy_px as f32 / scale) - drag.y,
+                );
             }
             let x0 = drag.start_x.min(drag.x).max(0.0);
             let y0 = drag.start_y.min(drag.y).max(0.0);
@@ -182,6 +222,9 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
             let h = (drag.y - drag.start_y).abs();
             s.selection = Some([x0, y0, w, h]);
             if drag.phase == Phase::Up {
+                if let Some(h_ref) = s.handles.get() {
+                    h_ref.capture.set_follow_pointer(true);
+                }
                 if w >= 8.0 && h >= 8.0 {
                     finish_region_capture(s, [x0, y0, w, h]);
                 } else {
@@ -201,8 +244,8 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
     if let Some([sx, sy, sw, sh]) = s.selection {
         let top_h = sy.max(0.0);
         let left_w = sx.max(0.0);
-        let right_x = (sx + sw).min(dw);
-        let bottom_y = (sy + sh).min(dh);
+        let right_x = sx + sw;
+        let bottom_y = sy + sh;
 
         root = root
             .child(
@@ -237,8 +280,8 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
         );
 
         let badge_y = if sy > 34.0 { sy - 28.0 } else { sy + sh + 8.0 };
-        let px_w = (sw * s.display_scale).round() as u32;
-        let px_h = (sh * s.display_scale).round() as u32;
+        let px_w = (sw * live_scale).round() as u32;
+        let px_h = (sh * live_scale).round() as u32;
 
         root = root.child(
             row()
@@ -256,20 +299,76 @@ pub fn capture_overlay_view(s: &CaptureOverlayState, _cx: &mut Cx<CaptureOverlay
         root = root.child(
             el().key("scrim-full")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(Color::BLACK.alpha(0.14)),
+                .fill(Color::BLACK.alpha(0.14))
+                .transition(
+                    Transition::opacity()
+                        .springs(SpringPair::new(Spring::new(0.24, 0.0), Spring::new(0.16, 0.0))),
+                ),
         );
     }
+
+    let pill_reveal = Transition::opacity()
+        .combined(Transition::scale(0.76))
+        .combined(Transition::offset(0.0, 34.0))
+        .combined(Transition::blur(6.0))
+        .springs(SpringPair::new(Spring::new(0.36, 0.20), Spring::new(0.18, 0.0)));
 
     let hint = col()
         .key("capture-hint-wrap")
         .pin(Some(0.0), None, Some(0.0), Some(28.0))
         .items_center()
-        .child(capture_hint_pill(
-            s.finish,
-            &s.pointer,
-            s.display_logical_size,
-            s.selection.is_some(),
-        ));
+        .child(
+            capture_hint_pill(
+                s.finish,
+                &s.pointer,
+                s.display_logical_size,
+                s.selection.is_some(),
+            )
+            .transition(pill_reveal),
+        );
 
     root.child(hint)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn capture_hint_pill_animates_on_reveal() {
+        let state = CaptureOverlayState::new(
+            HudFinish::TitaniumAfterburner,
+            (0.0, 0.0),
+            (720.0, 500.0),
+            2.0,
+            Arc::new(OnceLock::new()),
+        );
+        let mut rt = Runtime::new(state, capture_overlay_view, (720.0, 500.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(
+            rt.presented("capture-hint").is_none(),
+            "hint pill should stay unmounted while capture overlay is hidden"
+        );
+
+        rt.update(|s, _| s.reset_for_live_capture());
+        rt.frame(0.016);
+        let (rect_start, _) = rt
+            .presented("capture-hint")
+            .expect("capture-hint should mount on activation");
+        assert!(rt.animating, "capture-hint reveal should actively animate");
+
+        for step in 2..=25 {
+            rt.frame(step as f64 * 0.016);
+        }
+        let (rect_later, _) = rt
+            .presented("capture-hint")
+            .expect("capture-hint should remain mounted");
+        assert!(
+            rect_start[1] > rect_later[1] + 5.0,
+            "capture-hint should glide upward on reveal: start_y={} later_y={}",
+            rect_start[1],
+            rect_later[1]
+        );
+    }
 }

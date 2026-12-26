@@ -12,7 +12,10 @@ use rune::{
 
 use crate::ipc::{IpcCommand, spawn_ipc_listener};
 use crate::model::{BindSlot, Keybinds, NotchGeometry, ToolKind};
-use crate::sound::{TactileCue, set_haptics_enabled, set_sound_enabled, set_sound_volume, trigger};
+use crate::sound::{
+    TactileCue, set_haptics_enabled, set_sound_enabled, set_sound_profile, set_sound_volume,
+    trigger,
+};
 use crate::storage::load_store;
 use crate::ui::actions::{
     InboxState, SharedHandles, handle_record_bind_key, hud_placement, open_inbox, open_settings,
@@ -338,6 +341,7 @@ pub fn run_gui() {
         set_haptics_enabled(initial_store.haptics_enabled);
         set_sound_enabled(initial_store.sound_enabled);
         set_sound_volume(initial_store.sound_volume);
+        set_sound_profile(initial_store.sound_profile);
         let start_open = start_open || !initial_store.onboarding_done;
         let initial_open = initial_store.open_count();
         let initial_pos = initial_store.hud_position;
@@ -348,6 +352,7 @@ pub fn run_gui() {
         let initial_theme = ThemePreset::from_str(&initial_store.theme);
         let initial_keybinds = initial_store.keybinds.clone();
         let initial_exp_pin = initial_store.experimental_pin;
+        let initial_pin_dock = initial_store.pin_dock;
 
         let init_handles = handles.clone();
         let init_store = initial_store;
@@ -388,7 +393,8 @@ pub fn run_gui() {
         let notch_handle = app.overlay(
             OverlaySpec::new("Blurb HUD", NOTCH_CANVAS, notch_view)
                 .options(OverlayOptions {
-                    display: DisplayTarget::Primary,
+                    display: DisplayTarget::UnderPointer,
+                    follow_pointer: true,
                     placement: Some(hud_placement(initial_pos)),
                     level: OverlayLevel::AboveOverlays,
                     input: OverlayInput::Regions,
@@ -397,6 +403,7 @@ pub fn run_gui() {
                     prewarm: true,
                     ..Default::default()
                 })
+                .animate_reveal()
                 .srgb_blend(true)
                 .on_key(notch_on_key),
             NotchState::new(
@@ -417,7 +424,8 @@ pub fn run_gui() {
         let capture_handle = app.overlay(
             OverlaySpec::new("Blurb Capture", primary_logical, capture_overlay_view)
                 .options(OverlayOptions {
-                    display: DisplayTarget::Primary,
+                    display: DisplayTarget::UnderPointer,
+                    follow_pointer: true,
                     placement: Some(OverlayPlacement::FullScreen),
                     level: OverlayLevel::AboveStatus,
                     input: OverlayInput::All,
@@ -426,6 +434,7 @@ pub fn run_gui() {
                     prewarm: true,
                     ..Default::default()
                 })
+                .animate_reveal()
                 .srgb_blend(true)
                 .on_key(capture_on_key),
             CaptureOverlayState::new(
@@ -440,8 +449,9 @@ pub fn run_gui() {
         let pin_handle = app.overlay(
             OverlaySpec::new("Blurb Pin", (352.0, 232.0), pin_overlay_view)
                 .options(OverlayOptions {
-                    display: DisplayTarget::Primary,
-                    placement: Some(PinOverlayState::docked_placement()),
+                    display: DisplayTarget::UnderPointer,
+                    follow_pointer: true,
+                    placement: Some(PinOverlayState::docked_placement(initial_pin_dock)),
                     level: OverlayLevel::AboveStatus,
                     input: OverlayInput::Regions,
                     keys: KeyPolicy::OnDemand,
@@ -449,9 +459,16 @@ pub fn run_gui() {
                     prewarm: true,
                     ..Default::default()
                 })
+                .animate_reveal()
                 .srgb_blend(true)
                 .on_key(pin_on_key),
-            PinOverlayState::new(initial_theme, initial_font, handles.clone()),
+            PinOverlayState::new(
+                initial_theme,
+                initial_font,
+                initial_pin_dock,
+                initial_auto_hide,
+                handles.clone(),
+            ),
         );
 
         let inbox_handle = app.handle();

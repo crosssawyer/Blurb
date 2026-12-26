@@ -17,14 +17,15 @@ use rune::{
 
 use crate::imaging::{RgbaBuffer, png_dimensions, synthetic_demo_screen};
 use crate::model::{
-    BindSlot, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, StoreData, ToolKind,
-    extract_hashtags, format_shortcut_keycaps,
+    BindSlot, CaptureUiStyle, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, PinDock,
+    SoundProfile, StoreData, ToolKind, extract_hashtags, format_shortcut_keycaps,
 };
 use crate::platform::{
     capture_region_to_png, copy_png_file_to_clipboard, frontmost_app_name,
 };
 use crate::sound::{
-    TactileCue, play_sound, set_haptics_enabled, set_sound_enabled, set_sound_volume, trigger,
+    TactileCue, play_sound, set_haptics_enabled, set_sound_enabled, set_sound_profile,
+    set_sound_volume, trigger,
 };
 use crate::storage::{
     alloc_media_paths, delete_item_files, ensure_dirs, load_store, prune_expired_with_files,
@@ -35,7 +36,7 @@ use crate::ui::capture_overlay::CaptureOverlayState;
 use crate::ui::drawer::FilterTab;
 use crate::ui::notch::{NotchMode, NotchState};
 use crate::ui::onboarding::WizardDemoState;
-use crate::ui::pin_overlay::{PIN_SHADOW_PAD, PinOverlayState};
+use crate::ui::pin_overlay::{PIN_TEX_MAX_H, PIN_TEX_MAX_W, PinOverlayState};
 use crate::ui::settings::SettingsTab;
 use crate::ui::theme::ThemePreset;
 use crate::updates::{ReleaseUpdate, check_latest_release};
@@ -192,6 +193,7 @@ impl InboxState {
         set_haptics_enabled(self.store.haptics_enabled);
         set_sound_enabled(self.store.sound_enabled);
         set_sound_volume(self.store.sound_volume);
+        set_sound_profile(self.store.sound_profile);
         let exp_pin = self.store.experimental_pin;
         let finish = self.store.hud_finish;
         if let Some(h) = self.handles.get() {
@@ -429,6 +431,43 @@ pub fn preview_hud(s: &mut InboxState) {
         )
     };
 
+    if s.store.capture_ui_style == CaptureUiStyle::FloatingStack {
+        let dock = s.store.pin_dock;
+        let auto_hide_u64 = s.store.auto_hide_secs;
+        let card_px = capture_path
+            .as_deref()
+            .and_then(|p| RgbaBuffer::from_png_file(Path::new(p)).ok())
+            .map(|buf| {
+                let scaled = if buf.width > PIN_TEX_MAX_W || buf.height > PIN_TEX_MAX_H {
+                    buf.thumbnail(PIN_TEX_MAX_W, PIN_TEX_MAX_H)
+                } else {
+                    buf
+                };
+                let px = Pixels::new();
+                px.set(scaled.width, scaled.height, scaled.data);
+                px
+            })
+            .unwrap_or(thumb);
+        if let Some(h) = s.handles.get() {
+            let path_str = capture_path.unwrap_or_default();
+            h.pin.refollow_pointer();
+            h.pin.update(move |pin, _| {
+                pin.dock = dock;
+                pin.push_capture_with_hold(
+                    capture_id,
+                    path_str,
+                    card_px,
+                    dims,
+                    false,
+                    auto_hide_u64,
+                );
+            });
+            h.pin.show();
+        }
+        s.banner = Some(format!("Previewing Floating Stack · {}", dock.label()));
+        return;
+    }
+
     if let Some(h) = s.handles.get() {
         h.notch.set_placement(Some(hud_placement(pos)));
         h.notch.update(move |n, _| {
@@ -447,15 +486,42 @@ pub fn preview_hud(s: &mut InboxState) {
             n.pull_delta = [0.0, 0.0];
             n.dragging_thumb = false;
             n.mode = NotchMode::Captured;
+            n.trigger_capture_arrival();
             n.schedule_auto_hide(hide_secs);
         });
-        h.notch.fade_in(Duration::from_millis(140));
+        h.notch.refollow_pointer();
+        h.notch.show();
     }
     s.banner = Some(format!(
         "Previewing {} · {}",
         pos.label(),
         density.label()
     ));
+}
+
+pub fn set_capture_ui_style(s: &mut InboxState, style: CaptureUiStyle, tx: &mut Tx) {
+    if s.store.capture_ui_style == style {
+        return;
+    }
+    s.store.capture_ui_style = style;
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Tick);
+    s.banner = Some(format!("Capture UI set to {}", style.label()));
+}
+
+pub fn set_pin_dock(s: &mut InboxState, dock: PinDock, tx: &mut Tx) {
+    s.store.pin_dock = dock;
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Thock);
+    if let Some(h) = s.handles.get() {
+        h.pin.update(move |pin, _| {
+            pin.dock = dock;
+            pin.drag_origin = None;
+            pin.drag_target_dock = None;
+            pin.sync_overlay_geometry();
+        });
+    }
+    s.banner = Some(format!("Floating Stack docked to {}", dock.label()));
 }
 
 pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
@@ -524,6 +590,7 @@ pub fn set_auto_hide_secs(s: &mut InboxState, secs: u64) {
     });
     if let Some(h) = s.handles.get() {
         h.notch.update(move |n, _| n.auto_hide_secs = secs);
+        h.pin.update(move |pin, _| pin.auto_hide_secs = secs);
     }
 }
 
@@ -567,6 +634,18 @@ pub fn toggle_haptics(s: &mut InboxState, tx: &mut Tx) {
     } else {
         "Trackpad haptics disabled".into()
     });
+}
+
+pub fn set_sound_profile_pref(s: &mut InboxState, profile: SoundProfile, tx: &mut Tx) {
+    s.store.sound_profile = profile;
+    if !s.store.sound_enabled {
+        s.store.sound_enabled = true;
+        set_sound_enabled(true);
+    }
+    set_sound_profile(profile);
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Shutter);
+    s.banner = Some(format!("Sound pack set to {}", profile.label()));
 }
 
 pub fn set_sound_level(s: &mut InboxState, percent: u8, tx: &mut Tx) {
@@ -662,6 +741,7 @@ fn sync_notch_open_count(handles: &Arc<OnceLock<SharedHandles>>, open_count: usi
 pub fn trigger_screen_capture(handles: &Arc<OnceLock<SharedHandles>>) {
     if let Some(h) = handles.get() {
         h.notch.hide();
+        h.capture.refollow_pointer();
         h.capture.update(|s, _| s.reset_for_live_capture());
         h.capture.show();
         h.capture.request_keys();
@@ -687,6 +767,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
     let source_app = s.source_app.clone();
     let handles = s.handles.clone();
 
+    s.active = false;
     s.selection = None;
     if let Some(h) = handles.get() {
         // Release keyboard focus immediately on mouse-up so the user can paste & type in
@@ -706,7 +787,10 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
         }
 
         let auto_copy = store.auto_copy;
-        let auto_hide = store.auto_hide_secs as f64;
+        let auto_hide_u64 = store.auto_hide_secs;
+        let auto_hide = auto_hide_u64 as f64;
+        let ui_style = store.capture_ui_style;
+        let saved_dock = store.pin_dock;
         let id = store.next_id.max(1);
         let (raw_path, exported_path) = alloc_media_paths(id);
 
@@ -762,37 +846,75 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
         let open_count = store.open_count();
         save_store_async(&store);
 
-        let thumb_px = RgbaBuffer::from_png_bytes(&png_bytes).ok().map(|buf| {
+        // Single PNG decode in memory powers both the Inbox thumb AND (in Floating Stack mode)
+        // the crisp card texture — zero extra disk reads, zero double-decoding.
+        let decoded_buf = RgbaBuffer::from_png_bytes(&png_bytes).ok();
+        let thumb_px = decoded_buf.as_ref().map(|buf| {
             let thumb = buf.thumbnail(160, 112);
             let px = Pixels::new();
             px.set(thumb.width, thumb.height, thumb.data);
             px
         });
+        let stack_card_px = if ui_style == CaptureUiStyle::FloatingStack {
+            decoded_buf.map(|buf| {
+                let scaled = if buf.width > PIN_TEX_MAX_W || buf.height > PIN_TEX_MAX_H {
+                    buf.thumbnail(PIN_TEX_MAX_W, PIN_TEX_MAX_H)
+                } else {
+                    buf
+                };
+                let px = Pixels::new();
+                px.set(scaled.width, scaled.height, scaled.data);
+                px
+            })
+        } else {
+            None
+        };
 
         if let Some(h) = handles.get() {
             let item_id = item.id;
             let exported_path_str = exported_path.to_string_lossy().into_owned();
-            let notch_thumb = thumb_px.clone();
-            // Reveal the post-capture HUD WITHOUT calling `request_keys()` so the user's
-            // active app keeps keyboard focus uninterrupted for instant ⌘V + typing.
-            h.notch.update(move |n, tx| {
-                crate::sound::haptic(tx, TactileCue::Shutter.haptic());
-                n.open_todos = open_count;
-                n.auto_hide_secs = auto_hide as u64;
-                n.last_capture_id = Some(item_id);
-                n.last_capture_path = Some(exported_path_str);
-                n.last_capture_dims = (px_w, px_h);
-                n.last_capture_app = source_app;
-                n.last_thumb = notch_thumb;
-                n.pulling_thumb = false;
-                n.pull_anchor = None;
-                n.pull_delta = [0.0, 0.0];
-                n.dragging_thumb = false;
-                n.pop_progress = None;
-                n.mode = NotchMode::Captured;
-                n.schedule_auto_hide(auto_hide);
-            });
-            h.notch.fade_in(Duration::from_millis(140));
+            if ui_style == CaptureUiStyle::FloatingStack
+                && let Some(card_px) = stack_card_px
+            {
+                h.pin.refollow_pointer();
+                h.pin.update(move |pin, tx| {
+                    crate::sound::haptic(tx, TactileCue::Shutter.haptic());
+                    pin.dock = saved_dock;
+                    pin.push_capture_with_hold(
+                        Some(item_id),
+                        exported_path_str,
+                        card_px,
+                        (px_w, px_h),
+                        false,
+                        auto_hide_u64,
+                    );
+                });
+                h.pin.show();
+            } else {
+                let notch_thumb = thumb_px.clone();
+                // Reveal the post-capture HUD WITHOUT calling `request_keys()` so the user's
+                // active app keeps keyboard focus uninterrupted for instant ⌘V + typing.
+                h.notch.update(move |n, tx| {
+                    crate::sound::haptic(tx, TactileCue::Shutter.haptic());
+                    n.open_todos = open_count;
+                    n.auto_hide_secs = auto_hide_u64;
+                    n.last_capture_id = Some(item_id);
+                    n.last_capture_path = Some(exported_path_str);
+                    n.last_capture_dims = (px_w, px_h);
+                    n.last_capture_app = source_app;
+                    n.last_thumb = notch_thumb;
+                    n.pulling_thumb = false;
+                    n.pull_anchor = None;
+                    n.pull_delta = [0.0, 0.0];
+                    n.dragging_thumb = false;
+                    n.pop_progress = None;
+                    n.mode = NotchMode::Captured;
+                    n.trigger_capture_arrival();
+                    n.schedule_auto_hide(auto_hide);
+                });
+                h.notch.refollow_pointer();
+                h.notch.show();
+            }
 
             let updated_stats = storage_stats();
             // Move the already-loaded `store` straight into InboxState — zero JSON re-read on main thread.
@@ -888,9 +1010,9 @@ pub fn pin_capture_path(
         let (dims, px) = match decoded {
             Some(buf) => {
                 let dims = (buf.width, buf.height);
-                // Cap GPU texture at 1920×1440 so even 5K captures stay crisp & light in VRAM.
-                let view_buf = if buf.width > 1920 || buf.height > 1440 {
-                    buf.thumbnail(1920, 1440)
+                // Cap GPU card texture at 768×540 (2× Retina for compact card) so VRAM stays light.
+                let view_buf = if buf.width > PIN_TEX_MAX_W || buf.height > PIN_TEX_MAX_H {
+                    buf.thumbnail(PIN_TEX_MAX_W, PIN_TEX_MAX_H)
                 } else {
                     buf
                 };
@@ -903,24 +1025,10 @@ pub fn pin_capture_path(
         let Some(px) = px else {
             return;
         };
-        let base_size = PinOverlayState::initial_card_size(dims);
-        let canvas_w = base_size.0 + PIN_SHADOW_PAD * 2.0;
-        let canvas_h = base_size.1 + PIN_SHADOW_PAD * 2.0;
-
         if let Some(h) = handles.get() {
-            h.pin.resize((canvas_w, canvas_h));
-            h.pin.set_placement(Some(PinOverlayState::docked_placement()));
+            h.pin.refollow_pointer();
             h.pin.update(move |pin, tx| {
-                pin.item_id = item_id;
-                pin.image_path = Some(path);
-                pin.pixels = Some(px);
-                pin.source_dims = dims;
-                pin.base_size = base_size;
-                pin.zoom = 1.0;
-                pin.ghost_dim = false;
-                pin.hovered = false;
-                pin.copied_flash = false;
-                pin.custom_origin = None;
+                pin.push_capture(item_id, path, px, dims);
                 trigger(tx, TactileCue::Pin);
             });
             h.pin.fade_in(Duration::from_millis(140));
@@ -941,9 +1049,13 @@ pub fn pin_item_in_inbox(s: &mut InboxState, id: u64) {
     s.banner = Some("Pinned capture on screen".into());
 }
 
-/// Copies the pinned floating snap's PNG back to clipboard off-thread with a brief flash.
+/// Copies the active top pinned snap's PNG back to clipboard off-thread with a brief flash.
 pub fn copy_pin_image(s: &mut PinOverlayState, tx: &mut Tx) {
-    let Some(path) = s.image_path.clone().filter(|p| !p.is_empty()) else {
+    let Some(path) = s
+        .top()
+        .map(|c| c.image_path.clone())
+        .filter(|p| !p.is_empty())
+    else {
         return;
     };
     s.copied_flash = true;
@@ -1110,8 +1222,10 @@ pub fn save_annotations_and_copy(s: &mut InboxState, tx: &mut Tx) {
                         });
                         // If this capture is currently pinned on screen, refresh it live with the baked edits!
                         h.pin.update(move |pin, _| {
-                            if pin.item_id == Some(item_id) {
-                                pin.pixels = Some(pin_px);
+                            for card in &mut pin.stack {
+                                if card.item_id == Some(item_id) {
+                                    card.pixels = Some(pin_px.clone());
+                                }
                             }
                         });
                         h.notch.update(|n, _| n.show_toast("Saved and copied", false, 1.8));

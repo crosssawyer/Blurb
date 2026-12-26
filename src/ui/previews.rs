@@ -201,17 +201,19 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
     }),
     ("pin-overlay", |s| {
         s.theme = ThemePreset::Charcoal;
-        let demo = synthetic_demo_screen(960, 600);
-        let px = Pixels::new();
-        px.set(demo.width, demo.height, demo.data);
-        let mut pin = PinOverlayState::new(ThemePreset::Charcoal, FontPreset::GeistSf, s.handles.clone());
-        pin.item_id = Some(4);
-        pin.image_path = Some("/tmp/demo-snap.png".into());
-        pin.pixels = Some(px);
-        pin.source_dims = (960, 600);
-        pin.base_size = PinOverlayState::initial_card_size((960, 600));
-        pin.zoom = 1.0;
-        pin.ghost_dim = false;
+        let mut pin = PinOverlayState::new(
+            ThemePreset::Charcoal,
+            FontPreset::GeistSf,
+            crate::model::PinDock::TopLeft,
+            5,
+            s.handles.clone(),
+        );
+        for (idx, dims) in [(1u64, (900, 560)), (2u64, (920, 580)), (4u64, (960, 600))] {
+            let demo = synthetic_demo_screen(dims.0, dims.1);
+            let px = Pixels::new();
+            px.set(demo.width, demo.height, demo.data);
+            pin.push_capture(Some(idx), format!("/tmp/demo-snap-{idx}.png"), px, dims);
+        }
         pin.hovered = true;
         s.preview = PreviewScene::PinOverlay;
         s.preview_pin = Some(pin);
@@ -252,6 +254,8 @@ fn populate_demo_data(s: &mut InboxState) {
         hud_position: HudPosition::Bottom,
         hud_density: HudDensity::Standard,
         hud_finish: HudFinish::Clean,
+        capture_ui_style: crate::model::CaptureUiStyle::Hud,
+        pin_dock: crate::model::PinDock::TopLeft,
         theme: s.theme.as_str().to_owned(),
         font: FontPreset::GeistSf,
         auto_hide_secs: 5,
@@ -259,6 +263,7 @@ fn populate_demo_data(s: &mut InboxState) {
         haptics_enabled: true,
         sound_enabled: true,
         sound_volume: 75,
+        sound_profile: crate::model::SoundProfile::Classic,
         experimental_pin: false,
         show_in_dock: true,
         retention_days: 7,
@@ -639,6 +644,7 @@ fn render_notch_popout_preview(ns: &NotchState) -> El {
     if let Some(mat) = material_layer(
         "preview-notch-material",
         ns.finish,
+        None,
         None,
         1.0,
         0.88,

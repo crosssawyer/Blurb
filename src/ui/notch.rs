@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use rune::{
     Color, Cursor, Cx, DragItem, DragOutcome, DragPayload, El, Key, KeyEvent, Live,
-    PayloadDragOutcome, PayloadHover, Pixels, Shadow, SurfaceFit, SystemMaterial, TextEdit,
-    Transition, Tx, col, el, row, spacer, text, text_input,
+    PayloadDragOutcome, PayloadHover, Pixels, Shadow, Spring, SpringPair, SurfaceFit,
+    SystemMaterial, TextEdit, Transition, Tx, Vec2, col, el, row, spacer, text, text_input,
 };
 
 use crate::model::{BindSlot, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, NotchGeometry};
@@ -144,6 +144,14 @@ pub struct NotchState {
     /// Amplitude multiplier (`1.0` on pop-off, `0.45` on snap-back cancel).
     pub pop_strength: f32,
     pop_gen: u64,
+    /// Monotonic counter bumped on each fresh reveal so Rune plays the full GPU entrance
+    /// transition even when re-triggering a preview while already open.
+    pub reveal_gen: u64,
+    /// `Some(0.0..=1.0)` during the ~650ms thumbnail sheen/flash arrival sweep.
+    pub arrive_progress: Option<f32>,
+    arrive_gen: u64,
+    /// Live GPU arrival ignition pulse (`1.0 -> 0.0`) fed directly into Afterburner & Caustic shaders.
+    pub arrive_pulse: Live<f32>,
     pub note_input: TextEdit,
     pub auto_hide_secs: u64,
     pub hide_gen: u64,
@@ -193,6 +201,10 @@ impl NotchState {
             pop_dir: [0.0, 1.0],
             pop_strength: 1.0,
             pop_gen: 0,
+            reveal_gen: 0,
+            arrive_progress: None,
+            arrive_gen: 0,
+            arrive_pulse: Live::new(0.0),
             note_input: TextEdit::new(""),
             auto_hide_secs,
             hide_gen: 0,
@@ -240,6 +252,10 @@ impl NotchState {
             pop_dir: [0.0, 1.0],
             pop_strength: 1.0,
             pop_gen: 0,
+            reveal_gen: 0,
+            arrive_progress: None,
+            arrive_gen: 0,
+            arrive_pulse: Live::new(0.0),
             note_input: TextEdit::new(""),
             auto_hide_secs,
             hide_gen: 0,
@@ -275,6 +291,7 @@ impl NotchState {
         self.dragging_thumb = false;
         self.note_input = TextEdit::new("");
         self.note_input.focused = true;
+        self.reveal_gen = self.reveal_gen.wrapping_add(1);
         self.mode = NotchMode::NoteComposer;
         self.cancel_auto_hide();
         if let Some(h) = self.handles.get() {
@@ -289,12 +306,52 @@ impl NotchState {
         self.pull_delta = [0.0, 0.0];
         self.dragging_thumb = false;
         self.pop_progress = None;
+        self.arrive_progress = None;
+        self.arrive_gen = self.arrive_gen.wrapping_add(1);
+        self.arrive_pulse.set(0.0);
         self.mode = NotchMode::Idle;
         self.cancel_auto_hide();
         if let Some(h) = self.handles.get() {
             h.notch.release_keys();
             h.notch.fade_out(Duration::from_millis(160));
         }
+    }
+
+    /// Launches a crisp 650ms arrival sequence when a screenshot lands:
+    /// - Bumps `reveal_gen` so Rune's native `animate_reveal` + `Transition` plays a silky
+    ///   120Hz scale + offset + blur + opacity spring entrance (never fighting manual matrices!)
+    /// - Drives `arrive_pulse` (`Live<f32>`) directly on the GPU for Afterburner/Caustic ignition
+    ///   shockwaves with ZERO `tx.instant()` interference
+    /// - Exits completely to 0% idle CPU/GPU after 650ms.
+    pub fn trigger_capture_arrival(&mut self) {
+        self.reveal_gen = self.reveal_gen.wrapping_add(1);
+        self.arrive_gen = self.arrive_gen.wrapping_add(1);
+        let burst_gen = self.arrive_gen;
+        self.arrive_progress = Some(0.0);
+        self.arrive_pulse.set(1.0);
+        let pulse_live = self.arrive_pulse.clone();
+        let handles = self.handles.clone();
+        std::thread::spawn(move || {
+            const DURATION_SECS: f32 = 0.65;
+            let start = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(12));
+                let t = (start.elapsed().as_secs_f32() / DURATION_SECS).min(1.0);
+                let done = t >= 1.0;
+                // Update GPU ignition uniform atomically via `Live<f32>` (zero view rebuild / zero spring conflict)
+                let pulse = if done { 0.0 } else { (1.0 - t).powi(2) };
+                pulse_live.set(pulse);
+                let Some(h) = handles.get() else { break };
+                h.notch.update(move |n, _| {
+                    if n.arrive_gen == burst_gen {
+                        n.arrive_progress = if done { None } else { Some(t) };
+                    }
+                });
+                if done {
+                    break;
+                }
+            }
+        });
     }
 
     /// Launches a crisp 360ms 60fps damped bubble-shake recoil (zero idle CPU after completion).
@@ -568,17 +625,34 @@ fn hover_segment(
         .child(text(label).font(ty.label).color(p.text))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn thumb_frame(
     thumb: Option<&Pixels>,
     can_drag: bool,
     pulling: bool,
     dragging: bool,
+    arrive_t: Option<f32>,
     w: f32,
     h: f32,
     p: Palette,
     ty: TypeScale,
 ) -> El {
     let active = pulling || dragging;
+    // Camera shutter flash veil + diagonal glossy sheen sweep (native `Transition` handles scale/blur/opacity)
+    let (flash_alpha, sheen_x) = if let Some(t) = arrive_t {
+        let st = ((t - 0.14) / 0.86).clamp(0.0, 1.0);
+        let flash = (1.0 - st * 1.9).max(0.0).powi(2) * 0.82;
+        let sweep = ((st - 0.10) / 0.72).clamp(0.0, 1.0);
+        let sx = if sweep > 0.0 && sweep < 1.0 {
+            Some(-w * 0.55 + sweep * (w * 2.1))
+        } else {
+            None
+        };
+        (flash, sx)
+    } else {
+        (0.0, None)
+    };
+
     let mut box_el = el()
         .key("notch-thumb")
         .size(w, h)
@@ -586,7 +660,14 @@ fn thumb_frame(
         .continuous_corners()
         .clip_rounded(5.0)
         .fill(p.well)
-        .border(1.0, p.border);
+        .border(
+            if flash_alpha > 0.04 { 1.5 } else { 1.0 },
+            if flash_alpha > 0.04 {
+                Color::WHITE.alpha(0.45 + flash_alpha * 0.55)
+            } else {
+                p.border
+            },
+        );
 
     if can_drag {
         box_el = box_el
@@ -625,13 +706,40 @@ fn thumb_frame(
             .on_drag_end(|s: &mut NotchState, outcome, _| s.on_thumb_drag_end(outcome));
     }
 
-    if let Some(px) = thumb {
+    let mut result = if let Some(px) = thumb {
         box_el.child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
     } else {
         box_el
             .center()
             .child(text("PNG").font(ty.small).color(p.text_muted))
+    };
+
+    if flash_alpha > 0.01 {
+        result = result.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(Color::WHITE.alpha(flash_alpha)),
+        );
     }
+    if let Some(sx) = sheen_x {
+        result = result.child(
+            el().absolute(sx, -h * 0.30)
+                .size(w * 0.42, h * 1.6)
+                .rotate(0.32)
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    [
+                        (0.0, Color::WHITE.alpha(0.0)),
+                        (0.5, Color::WHITE.alpha(0.62)),
+                        (1.0, Color::WHITE.alpha(0.0)),
+                    ],
+                ),
+        );
+    }
+    let thumb_reveal = Transition::opacity()
+        .combined(Transition::scale(0.74))
+        .combined(Transition::blur(3.0))
+        .springs(SpringPair::new(Spring::new(0.38, 0.22), Spring::new(0.18, 0.0)));
+    result.transition(thumb_reveal)
 }
 
 /// Exact thumbnail `(cx, cy, w, h)` in `NOTCH_CANVAS` coordinates so the live half-tension
@@ -715,6 +823,7 @@ pub(crate) fn pull_tension_layer(s: &NotchState, p: Palette) -> Option<El> {
 }
 
 /// Subtle physical affine matrix for the notch/pill housing:
+/// - On screenshot arrival: smooth Dynamic-Island spring unfurl anchored to Notch / Bottom / Top.
 /// - During half-tension pull: gentle magnetic tug (~14% of pull, capped to ~3.5pt).
 /// - On pop-off / snap-back: damped harmonic bubble-shake wobble (volume-preserving squash/stretch
 ///   + tiny counter-recoil opposite the pull direction, zero color splash).
@@ -898,6 +1007,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                         s.last_capture_path.is_some(),
                         s.pulling_thumb,
                         s.dragging_thumb,
+                        s.arrive_progress,
                         26.0,
                         19.0,
                         p,
@@ -1077,6 +1187,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                             s.last_capture_path.is_some(),
                             s.pulling_thumb,
                             s.dragging_thumb,
+                            s.arrive_progress,
                             72.0,
                             52.0,
                             p,
@@ -1236,6 +1347,7 @@ fn notch_popout_view(s: &NotchState) -> El {
                     s.last_capture_path.is_some(),
                     s.pulling_thumb,
                     s.dragging_thumb,
+                    None,
                     62.0,
                     44.0,
                     p,
@@ -1377,6 +1489,7 @@ fn notch_popout_view(s: &NotchState) -> El {
         "notch-material-bg",
         s.finish,
         Some(&s.pointer),
+        Some(&s.arrive_pulse),
         w,
         0.95,
         true,
@@ -1388,14 +1501,39 @@ fn notch_popout_view(s: &NotchState) -> El {
             std::f32::consts::PI,
             [(0.0, 0.0), (0.32, 1.0), (1.0, 1.0)],
         ));
+    } else if let Some(t) = s.arrive_progress {
+        // Clean mode: crisp machined light glint sweeping once along the bottom rim
+        let sweep_x = -w * 0.30 + t * (w * 1.6);
+        let alpha = (1.0 - t).powi(2) * 0.52;
+        if alpha > 0.01 {
+            body = body.child(
+                el().absolute(sweep_x, h - 2.5)
+                    .size(w * 0.42, 2.5)
+                    .linear_gradient(
+                        std::f32::consts::FRAC_PI_2,
+                        [
+                            (0.0, Color::WHITE.alpha(0.0)),
+                            (0.5, Color::WHITE.alpha(alpha)),
+                            (1.0, Color::WHITE.alpha(0.0)),
+                        ],
+                    ),
+            );
+        }
     }
     let body = body.child(inner);
 
+    let notch_reveal = Transition::opacity()
+        .combined(Transition::scale_anchor(0.76, Vec2::new(0.5, 0.0)))
+        .combined(Transition::offset(0.0, -32.0))
+        .combined(Transition::blur(5.0))
+        .springs(SpringPair::new(Spring::new(0.36, 0.18), Spring::new(0.18, 0.0)));
+
     let notch_unit = row()
-        .key("notch-shell")
+        .key(format!("notch-shell-{}", s.reveal_gen))
         .items_start()
         .transform_matrix(notch_bubble_matrix(s))
         .motion(SPRING_NOTCH)
+        .transition(notch_reveal)
         .on_hover_change(|s: &mut NotchState, hovered: bool, _| {
             s.hovered = hovered;
             match s.mode {
@@ -1490,6 +1628,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                 s.last_capture_path.is_some(),
                 s.pulling_thumb,
                 s.dragging_thumb,
+                s.arrive_progress,
                 32.0,
                 24.0,
                 p,
@@ -1604,6 +1743,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                     s.last_capture_path.is_some(),
                     s.pulling_thumb,
                     s.dragging_thumb,
+                    s.arrive_progress,
                     66.0,
                     50.0,
                     p,
@@ -1769,6 +1909,7 @@ fn floating_pill_view(s: &NotchState) -> El {
                     s.last_capture_path.is_some(),
                     s.pulling_thumb,
                     s.dragging_thumb,
+                    None,
                     64.0,
                     46.0,
                     p,
@@ -1888,23 +2029,52 @@ fn floating_pill_view(s: &NotchState) -> El {
         "hud-pill-material-bg",
         s.finish,
         Some(&s.pointer),
+        Some(&s.arrive_pulse),
         w,
         0.95,
         true,
         [R_FRAME; 4],
     ) {
         chassis = chassis.child(mat_bg);
+    } else if let Some(t) = s.arrive_progress {
+        // Clean mode: crisp machined hairline sheen gliding across the top bevel
+        let sweep_x = -w * 0.30 + t * (w * 1.6);
+        let alpha = (1.0 - t).powi(2) * 0.55;
+        if alpha > 0.01 {
+            chassis = chassis.child(
+                el().absolute(sweep_x, 0.0)
+                    .size(w * 0.44, 2.0)
+                    .linear_gradient(
+                        std::f32::consts::FRAC_PI_2,
+                        [
+                            (0.0, Color::WHITE.alpha(0.0)),
+                            (0.5, Color::WHITE.alpha(alpha)),
+                            (1.0, Color::WHITE.alpha(0.0)),
+                        ],
+                    ),
+            );
+        }
     }
     let chassis = chassis.child(inner);
 
+    let pill_reveal = Transition::opacity()
+        .combined(Transition::scale(0.84))
+        .combined(Transition::offset(
+            0.0,
+            if s.position == HudPosition::Top { -24.0 } else { 28.0 },
+        ))
+        .combined(Transition::blur(5.0))
+        .springs(SpringPair::new(Spring::new(0.34, 0.18), Spring::new(0.18, 0.0)));
+
     let shell = el()
-        .key("notch-shell")
+        .key(format!("notch-shell-{}", s.reveal_gen))
         .hit()
         .size(w, h)
         .radius(R_FRAME)
         .continuous_corners()
         .transform_matrix(notch_bubble_matrix(s))
         .motion(SPRING_NOTCH)
+        .transition(pill_reveal)
         .box_shadow(chassis_shadow_contact(p))
         .box_shadow(chassis_shadow_ambient(p))
         .system_material(SystemMaterial::Popover)
@@ -1944,6 +2114,11 @@ fn floating_pill_view(s: &NotchState) -> El {
 }
 
 pub fn notch_view(s: &NotchState, _cx: &mut Cx<NotchState>) -> El {
+    // Keep the overlay empty while hidden (`Idle`) so `OverlaySpec::animate_reveal()`
+    // sees `notch-shell-*` mount from absent -> present and plays its full spring+blur entrance.
+    if matches!(s.mode, NotchMode::Idle) {
+        return el().key("notch-canvas").w_full().h_full();
+    }
     match s.position {
         HudPosition::Notch => notch_popout_view(s),
         HudPosition::Bottom | HudPosition::Top => floating_pill_view(s),

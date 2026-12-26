@@ -293,6 +293,158 @@ impl HudPosition {
     }
 }
 
+/// Whole-app post-capture UI mode: classic Blurb Notch/Floating HUD vs. Floating Stack.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptureUiStyle {
+    /// Classic Blurb Notch / Floating Pill HUD.
+    #[default]
+    Hud,
+    /// Floating Stack: captures land directly into a hovering stack at any screen edge or corner.
+    FloatingStack,
+}
+
+impl CaptureUiStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hud => "hud",
+            Self::FloatingStack => "floating_stack",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "floating_stack" | "stack" => Self::FloatingStack,
+            _ => Self::Hud,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hud => "Classic HUD",
+            Self::FloatingStack => "Floating Stack",
+        }
+    }
+}
+
+/// Magnetic screen dock zone where the Floating Stack / Pinned captures hover
+/// (4 screen corners + Top Middle).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PinDock {
+    /// Top-left corner of the screen (default).
+    #[default]
+    TopLeft,
+    /// Top middle (right below the MacBook notch / menu bar).
+    BelowNotch,
+    /// Top-right corner of the screen.
+    TopRight,
+    /// Bottom-left corner of the screen.
+    BottomLeft,
+    /// Bottom-right corner of the screen.
+    BottomRight,
+}
+
+impl PinDock {
+    pub const ALL: [PinDock; 5] = [
+        PinDock::TopLeft,
+        PinDock::BelowNotch,
+        PinDock::TopRight,
+        PinDock::BottomLeft,
+        PinDock::BottomRight,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top_left",
+            Self::BelowNotch => "below_notch",
+            Self::TopRight => "top_right",
+            Self::BottomLeft => "bottom_left",
+            Self::BottomRight => "bottom_right",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "top_left" | "left" => Self::TopLeft,
+            "below_notch" | "notch" | "top_middle" => Self::BelowNotch,
+            "top_right" | "right" => Self::TopRight,
+            "bottom_left" => Self::BottomLeft,
+            "bottom_right" => Self::BottomRight,
+            _ => Self::TopLeft,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "Top Left",
+            Self::BelowNotch => "Top Middle",
+            Self::TopRight => "Top Right",
+            Self::BottomLeft => "Bottom Left",
+            Self::BottomRight => "Bottom Right",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::TopLeft => "Top Left",
+            Self::BelowNotch => "Top Mid",
+            Self::TopRight => "Top Right",
+            Self::BottomLeft => "Bot Left",
+            Self::BottomRight => "Bot Right",
+        }
+    }
+}
+
+/// Acoustic sound pack for captures, pins, stack switches, and UI detents.
+/// Each pack preserves distinct impact weights across Shutter, Pin, PopOff, Check, Save, and Tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SoundProfile {
+    /// Crisp mechanical camera leaf-shutter and studio clicks.
+    #[default]
+    Classic,
+    /// Deep, woody PBT mechanical keyboard thock across all impacts.
+    Thock,
+    /// Smooth, marbly, lubed-linear ceramic acoustics.
+    Creamy,
+    /// Crisp, minimalist crystalline glass micro-tones.
+    Glass,
+}
+
+impl SoundProfile {
+    pub const ALL: [SoundProfile; 4] = [
+        SoundProfile::Classic,
+        SoundProfile::Thock,
+        SoundProfile::Creamy,
+        SoundProfile::Glass,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Thock => "thock",
+            Self::Creamy => "creamy",
+            Self::Glass => "glass",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "thock" => Self::Thock,
+            "creamy" => Self::Creamy,
+            "glass" => Self::Glass,
+            _ => Self::Classic,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Thock => "Thock",
+            Self::Creamy => "Creamy",
+            Self::Glass => "Glass",
+        }
+    }
+}
+
 /// Measured physical MacBook camera-housing dimensions in logical points.
 /// Falls back cleanly to standard MacBook Pro proportions (`192 × 32`) on non-notch displays.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -647,6 +799,10 @@ pub struct StoreData {
     pub hud_position: HudPosition,
     pub hud_density: HudDensity,
     pub hud_finish: HudFinish,
+    /// Whole-app post-capture UI mode: Classic HUD or Floating Stack.
+    pub capture_ui_style: CaptureUiStyle,
+    /// Saved screen edge/corner dock location for the Floating Stack / Pinned captures.
+    pub pin_dock: PinDock,
     pub theme: String,
     pub font: FontPreset,
     pub auto_hide_secs: u64,
@@ -657,6 +813,8 @@ pub struct StoreData {
     pub sound_enabled: bool,
     /// Mechanical sound volume percentage (`0..=100`, default `75`).
     pub sound_volume: u8,
+    /// Acoustic profile (`Classic` shutter/clicks vs. deep mechanical `Thock`).
+    pub sound_profile: SoundProfile,
     /// Experimental: allow pinning captures docked below the notch (`false` by default).
     pub experimental_pin: bool,
     /// Show Blurb in the macOS Dock & ⌘Tab switcher alongside the menu bar icon (`true` by default).
@@ -676,6 +834,8 @@ impl Default for StoreData {
             hud_position: HudPosition::Bottom,
             hud_density: HudDensity::Standard,
             hud_finish: HudFinish::Clean,
+            capture_ui_style: CaptureUiStyle::Hud,
+            pin_dock: PinDock::TopLeft,
             theme: "charcoal".into(),
             font: FontPreset::GeistSf,
             auto_hide_secs: 5,
@@ -683,6 +843,7 @@ impl Default for StoreData {
             haptics_enabled: true,
             sound_enabled: true,
             sound_volume: 75,
+            sound_profile: SoundProfile::Classic,
             experimental_pin: false,
             show_in_dock: true,
             retention_days: 7,
@@ -768,6 +929,8 @@ impl StoreData {
             ("hud_position".into(), Value::String(self.hud_position.as_str().into())),
             ("hud_density".into(), Value::String(self.hud_density.as_str().into())),
             ("hud_finish".into(), Value::String(self.hud_finish.as_str().into())),
+            ("capture_ui_style".into(), Value::String(self.capture_ui_style.as_str().into())),
+            ("pin_dock".into(), Value::String(self.pin_dock.as_str().into())),
             ("theme".into(), Value::String(self.theme.clone())),
             ("font".into(), Value::String(self.font.as_str().into())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
@@ -775,6 +938,7 @@ impl StoreData {
             ("haptics_enabled".into(), Value::Bool(self.haptics_enabled)),
             ("sound_enabled".into(), Value::Bool(self.sound_enabled)),
             ("sound_volume".into(), Value::Uint(u64::from(self.sound_volume))),
+            ("sound_profile".into(), Value::String(self.sound_profile.as_str().into())),
             ("experimental_pin".into(), Value::Bool(self.experimental_pin)),
             ("show_in_dock".into(), Value::Bool(self.show_in_dock)),
             ("retention_days".into(), Value::Uint(self.retention_days)),
@@ -813,6 +977,14 @@ impl StoreData {
             .and_then(Value::as_str)
             .map(HudFinish::from_str)
             .unwrap_or_default();
+        let capture_ui_style = get("capture_ui_style")
+            .and_then(Value::as_str)
+            .map(CaptureUiStyle::from_str)
+            .unwrap_or_default();
+        let pin_dock = get("pin_dock")
+            .and_then(Value::as_str)
+            .map(PinDock::from_str)
+            .unwrap_or_default();
         let theme = get("theme")
             .and_then(Value::as_str)
             .unwrap_or("charcoal")
@@ -837,6 +1009,10 @@ impl StoreData {
             .and_then(Value::as_u64)
             .map(|v| v.min(100) as u8)
             .unwrap_or(75);
+        let sound_profile = get("sound_profile")
+            .and_then(Value::as_str)
+            .map(SoundProfile::from_str)
+            .unwrap_or_default();
         let experimental_pin = get("experimental_pin")
             .and_then(Value::as_bool)
             .unwrap_or(false);
@@ -857,6 +1033,8 @@ impl StoreData {
             hud_position,
             hud_density,
             hud_finish,
+            capture_ui_style,
+            pin_dock,
             theme,
             font,
             auto_hide_secs,
@@ -864,6 +1042,7 @@ impl StoreData {
             haptics_enabled,
             sound_enabled,
             sound_volume,
+            sound_profile,
             experimental_pin,
             show_in_dock,
             retention_days,
@@ -913,6 +1092,9 @@ mod tests {
         let mut store = StoreData {
             hud_position: HudPosition::Notch,
             hud_density: HudDensity::Compact,
+            capture_ui_style: CaptureUiStyle::FloatingStack,
+            pin_dock: PinDock::BottomRight,
+            sound_profile: SoundProfile::Thock,
             theme: "clay".into(),
             font: FontPreset::SfMono,
             auto_hide_secs: 10,
@@ -932,6 +1114,9 @@ mod tests {
         let round = StoreData::from_json(&store.to_json());
         assert_eq!(round.hud_position, HudPosition::Notch);
         assert_eq!(round.hud_density, HudDensity::Compact);
+        assert_eq!(round.capture_ui_style, CaptureUiStyle::FloatingStack);
+        assert_eq!(round.pin_dock, PinDock::BottomRight);
+        assert_eq!(round.sound_profile, SoundProfile::Thock);
         assert_eq!(round.theme, "clay");
         assert_eq!(round.font, FontPreset::SfMono);
         assert_eq!(round.auto_hide_secs, 10);

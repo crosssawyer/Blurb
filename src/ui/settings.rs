@@ -2,17 +2,21 @@
 
 use rune::{Color, El, ScrollSpec, Tx, col, el, row, spacer, text};
 
-use crate::model::{BindSlot, FontPreset, HudDensity, HudFinish, HudPosition};
+use crate::model::{
+    BindSlot, CaptureUiStyle, FontPreset, HudDensity, HudFinish, HudPosition, PinDock,
+    SoundProfile,
+};
 use crate::storage::{data_dir, format_bytes, open_data_dir};
 use crate::ui::actions::{
     InboxState, clear_completed_items, copy_mcp_config, preview_hud, reset_keybinds,
-    set_auto_hide_secs, set_font, set_hud_density, set_hud_finish, set_hud_position,
-    set_retention_days, set_sound_level, set_theme, toggle_auto_copy, toggle_experimental_pin,
-    toggle_haptics, toggle_recording_bind, toggle_show_in_dock,
+    set_auto_hide_secs, set_capture_ui_style, set_font, set_hud_density, set_hud_finish,
+    set_hud_position, set_pin_dock, set_retention_days, set_sound_level, set_sound_profile_pref,
+    set_theme, toggle_auto_copy, toggle_experimental_pin, toggle_haptics, toggle_recording_bind,
+    toggle_show_in_dock,
 };
 use crate::ui::icons::{
-    icon_appearance, icon_arrow_left, icon_folder, icon_keyboard, icon_play, icon_reset,
-    icon_sliders, icon_terminal,
+    icon_appearance, icon_arrow_left, icon_flask, icon_folder, icon_keyboard, icon_play,
+    icon_reset, icon_sliders, icon_terminal,
 };
 use crate::ui::materials::{finish_bottom_rim, material_layer};
 use crate::ui::theme::{
@@ -29,15 +33,17 @@ pub enum SettingsTab {
     Storage,
     Shortcuts,
     Integrations,
+    Experimental,
 }
 
 impl SettingsTab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::General,
         Self::Appearance,
         Self::Storage,
         Self::Shortcuts,
         Self::Integrations,
+        Self::Experimental,
     ];
 
     pub fn label(self) -> &'static str {
@@ -47,6 +53,7 @@ impl SettingsTab {
             Self::Storage => "Storage",
             Self::Shortcuts => "Shortcuts",
             Self::Integrations => "Integrations",
+            Self::Experimental => "Experimental",
         }
     }
 
@@ -57,6 +64,7 @@ impl SettingsTab {
             Self::Storage => "Local folder location and automatic cleanup",
             Self::Shortcuts => "Global and post-capture keyboard shortcuts",
             Self::Integrations => "Connect local AI agents via MCP",
+            Self::Experimental => "Early features you can opt into",
         }
     }
 }
@@ -684,27 +692,6 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         p,
     );
 
-    let exp_pin_on = s.store.experimental_pin;
-    let exp_pin_toggle_base = row()
-        .key("set-exp-pin")
-        .role("switch")
-        .checked(exp_pin_on)
-        .h(27.0)
-        .px(12.0)
-        .center()
-        .press_scale(0.97)
-        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_experimental_pin(s, tx))
-        .child(
-            text(if exp_pin_on { "On" } else { "Off" })
-                .font(ty.label)
-                .color(if exp_pin_on { p.primary_text } else { p.text_secondary }),
-        );
-    let exp_pin_toggle = if exp_pin_on {
-        style_primary_btn(exp_pin_toggle_base, p)
-    } else {
-        style_tactile_btn(exp_pin_toggle_base, p)
-    };
-
     let dock_on = s.store.show_in_dock;
     let dock_toggle_base = row()
         .key("set-show-dock")
@@ -726,28 +713,103 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
         style_tactile_btn(dock_toggle_base, p)
     };
 
-    let options_card = style_card(
-        col()
-            .w_full()
-            .child(setting_row(
-                "Show in Dock & ⌘Tab",
-                "Open your to-do inbox from the Dock, ⌘Tab, or Spotlight",
-                dock_toggle,
+    let ui_style_picker = seg_group(
+        row()
+            .child(seg_option_tx(
+                "set-ui-hud",
+                "Classic HUD",
+                s.store.capture_ui_style == CaptureUiStyle::Hud,
                 p,
                 ty,
+                |s, tx| set_capture_ui_style(s, CaptureUiStyle::Hud, tx),
             ))
-            .child(h_seam(p))
+            .child(seg_option_tx(
+                "set-ui-stack",
+                "Floating Stack",
+                s.store.capture_ui_style == CaptureUiStyle::FloatingStack,
+                p,
+                ty,
+                |s, tx| set_capture_ui_style(s, CaptureUiStyle::FloatingStack, tx),
+            )),
+        p,
+    );
+
+    let mut stack_dock_row = row().w_full().gap(6.0);
+    for dock in PinDock::ALL {
+        let active = s.store.pin_dock == dock;
+        let btn = row()
+            .key(format!("set-pin-dock-{dock:?}"))
+            .role("radio")
+            .checked(active)
+            .grow(1.0)
+            .h(30.0)
+            .center()
+            .radius(R_CTRL)
+            .continuous_corners()
+            .press_scale(0.97)
+            .on_press(move |s: &mut InboxState, tx: &mut Tx| set_pin_dock(s, dock, tx))
+            .child(
+                text(dock.short_label())
+                    .font(ty.small)
+                    .color(if active { p.primary_text } else { p.text_secondary }),
+            );
+        stack_dock_row = stack_dock_row.child(if active {
+            style_primary_btn(btn, p)
+        } else {
+            style_tactile_btn(btn, p)
+        });
+    }
+
+    let mut profile_row = row();
+    for profile in SoundProfile::ALL {
+        profile_row = profile_row.child(seg_option_tx(
+            match profile {
+                SoundProfile::Classic => "set-sound-classic",
+                SoundProfile::Thock => "set-sound-thock",
+                SoundProfile::Creamy => "set-sound-creamy",
+                SoundProfile::Glass => "set-sound-glass",
+            },
+            profile.label(),
+            s.store.sound_profile == profile,
+            p,
+            ty,
+            move |s, tx| set_sound_profile_pref(s, profile, tx),
+        ));
+    }
+    let sound_profile_picker = seg_group(profile_row, p);
+
+    let is_stack_ui = s.store.capture_ui_style == CaptureUiStyle::FloatingStack;
+
+    // 1. Capture UI card
+    let capture_ui_card = style_card(
+        col().w_full().child(setting_row(
+            "Capture UI",
+            "Classic Notch/Pill HUD or neat Floating Stack in any corner",
+            ui_style_picker,
+            p,
+            ty,
+        )),
+        p,
+    );
+
+    // 2. Capture Behavior card
+    let mut behavior_col = col().w_full();
+    if !is_stack_ui {
+        behavior_col = behavior_col
             .child(setting_row(
-                "Post-capture style",
+                "HUD density",
                 "Full card or condensed single-line pill",
                 density_picker,
                 p,
                 ty,
             ))
-            .child(h_seam(p))
+            .child(h_seam(p));
+    }
+    let behavior_card = style_card(
+        behavior_col
             .child(setting_row(
                 "Auto-hide delay",
-                "Pauses while hovering; hides after timeout",
+                "Pauses while hovering; pin to hold indefinitely",
                 delay_picker,
                 p,
                 ty,
@@ -762,29 +824,49 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
             ))
             .child(h_seam(p))
             .child(setting_row(
-                "Trackpad haptics",
-                "Force Touch detents on notch pop-off, capture, and zoom",
-                haptics_toggle,
+                "Show in Dock & ⌘Tab",
+                "Open your to-do inbox from the Dock, ⌘Tab, or Spotlight",
+                dock_toggle,
+                p,
+                ty,
+            )),
+        p,
+    );
+
+    // 3. Sound & Haptics card
+    let audio_card = style_card(
+        col()
+            .w_full()
+            .child(setting_row(
+                "Sound pack",
+                "Classic shutter, PBT Thock, Creamy marble, or Glass tones",
+                sound_profile_picker,
                 p,
                 ty,
             ))
             .child(h_seam(p))
             .child(setting_row(
-                "Sound effects",
-                "Shutter, pop-off, and magnetic latch acoustics",
+                "Sound volume",
+                "Click any level to preview acoustics",
                 sound_picker,
                 p,
                 ty,
             ))
             .child(h_seam(p))
             .child(setting_row(
-                "Pin captures (Experimental)",
-                "Dock a capture below the notch as an on-top reference",
-                exp_pin_toggle,
+                "Trackpad haptics",
+                "Force Touch detents on capture, stack snap, and pin",
+                haptics_toggle,
                 p,
                 ty,
-            ))
-            .child(h_seam(p))
+            )),
+        p,
+    );
+
+    // 4. App card
+    let app_card = style_card(
+        col()
+            .w_full()
             .child(setting_row(
                 "Setup guide",
                 "Walk through placement, shortcuts, and drag demo",
@@ -819,12 +901,45 @@ fn general_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
                         .w_full()
                         .center_y()
                         .justify_between()
-                        .child(text("Preview position").font(ty.label).color(section_fg))
+                        .child(
+                            text(if is_stack_ui {
+                                "Floating Stack position"
+                            } else {
+                                "HUD position"
+                            })
+                            .font(ty.label)
+                            .color(section_fg),
+                        )
                         .child(preview_btn),
                 )
-                .child(positions_row),
+                .child(if is_stack_ui {
+                    stack_dock_row
+                } else {
+                    positions_row
+                })
+                .child(capture_ui_card),
         )
-        .child(options_card)
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Sound & haptics").font(ty.label).color(section_fg))
+                .child(audio_card),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Behavior").font(ty.label).color(section_fg))
+                .child(behavior_card),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("App").font(ty.label).color(section_fg))
+                .child(app_card),
+        )
 }
 
 fn finish_swatch_card(
@@ -848,7 +963,7 @@ fn finish_swatch_card(
             Color::WHITE.alpha(0.18),
             finish_bottom_rim(finish),
         );
-    if let Some(mat) = material_layer(swatch_key, finish, None, 1.0, 1.05, false, [13.0; 4]) {
+    if let Some(mat) = material_layer(swatch_key, finish, None, None, 1.0, 1.05, false, [13.0; 4]) {
         mini_pill = mini_pill.child(mat);
     }
     mini_pill = mini_pill.child(
@@ -1356,6 +1471,59 @@ fn integrations_pane(p: Palette, ty: TypeScale) -> El {
     )
 }
 
+fn experimental_pane(s: &InboxState, p: Palette, ty: TypeScale) -> El {
+    let note_fg = if s.theme == ThemePreset::MatteClay {
+        p.header_muted
+    } else {
+        p.text_muted
+    };
+
+    let exp_pin_on = s.store.experimental_pin;
+    let exp_pin_toggle_base = row()
+        .key("set-exp-pin")
+        .role("switch")
+        .checked(exp_pin_on)
+        .h(27.0)
+        .px(12.0)
+        .center()
+        .press_scale(0.97)
+        .on_press(|s: &mut InboxState, tx: &mut Tx| toggle_experimental_pin(s, tx))
+        .child(
+            text(if exp_pin_on { "On" } else { "Off" })
+                .font(ty.label)
+                .color(if exp_pin_on { p.primary_text } else { p.text_secondary }),
+        );
+    let exp_pin_toggle = if exp_pin_on {
+        style_primary_btn(exp_pin_toggle_base, p)
+    } else {
+        style_tactile_btn(exp_pin_toggle_base, p)
+    };
+
+    let card = style_card(
+        col().w_full().child(setting_row(
+            "Pin captures",
+            "Hover a floating stack on any screen edge until you drag captures over",
+            exp_pin_toggle,
+            p,
+            ty,
+        )),
+        p,
+    );
+
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(card)
+        .child(
+            text("Experimental features are off by default and may change between releases. Enabling Pin captures also unlocks its shortcut under Shortcuts.")
+                .font(ty.meta)
+                .color(note_fg)
+                .wrap()
+                .w_full()
+                .px(4.0),
+        )
+}
+
 pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
     let p = s.theme.palette();
     let ty = TypeScale::for_font(s.store.font);
@@ -1441,6 +1609,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
             SettingsTab::Storage => icon_folder(14.0, icon_color),
             SettingsTab::Shortcuts => icon_keyboard(14.0, icon_color),
             SettingsTab::Integrations => icon_terminal(14.0, icon_color),
+            SettingsTab::Experimental => icon_flask(14.0, icon_color),
         };
 
         nav_list = nav_list.child(
@@ -1574,6 +1743,7 @@ pub fn settings_view(s: &InboxState, leading_inset: f32) -> El {
         SettingsTab::Storage => storage_pane(s, p, ty),
         SettingsTab::Shortcuts => shortcuts_pane(s, p, ty),
         SettingsTab::Integrations => integrations_pane(p, ty),
+        SettingsTab::Experimental => experimental_pane(s, p, ty),
     };
 
     let pane_title_color = if is_clay { p.header_text } else { p.text };

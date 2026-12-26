@@ -350,3 +350,22 @@ pub fn icon_opacity(size: f32, color: Color) -> El {
         .fill_path(&half, color.alpha(0.75));
     icon_canvas(size, shape)
 }
+
+/// Minimal laboratory flask icon (Settings → Experimental).
+pub fn icon_flask(size: f32, color: Color) -> El {
+    let sw = (size * 0.105).clamp(1.25, 1.6);
+    let body = Path::new()
+        .move_to(p(6.4, 2.4, size))
+        .line_to(p(6.4, 6.2, size))
+        .line_to(p(3.1, 12.1, size))
+        .quad_to(p(2.5, 13.4, size), p(4.0, 13.4, size))
+        .line_to(p(12.0, 13.4, size))
+        .quad_to(p(13.5, 13.4, size), p(12.9, 12.1, size))
+        .line_to(p(9.6, 6.2, size))
+        .line_to(p(9.6, 2.4, size));
+    let shape = Shape::new()
+        .line(p(5.4, 2.4, size), p(10.6, 2.4, size), sw, LineCap::Round, color)
+        .stroke_path(&body, sw, LineCap::Round, color)
+        .line(p(4.7, 10.2, size), p(11.3, 10.2, size), sw, LineCap::Round, color);
+    icon_canvas(size, shape)
+}
