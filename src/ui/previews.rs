@@ -113,6 +113,27 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
         s.show_settings = true;
         s.settings_tab = SettingsTab::Appearance;
     }),
+    ("settings-search", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_settings = true;
+        s.settings_search = TextEdit::new("notch");
+        s.settings_search.focused = true;
+    }),
+    ("settings-search-empty", |s| {
+        s.theme = ThemePreset::Charcoal;
+        populate_demo_data(s);
+        s.show_settings = true;
+        s.settings_search = TextEdit::new("bluetooth");
+        s.settings_search.focused = true;
+    }),
+    ("settings-search-clay", |s| {
+        s.theme = ThemePreset::MatteClay;
+        populate_demo_data(s);
+        s.show_settings = true;
+        s.settings_search = TextEdit::new("sound");
+        s.settings_search.focused = true;
+    }),
     ("notch-idle", |s| {
         setup_notch_scene(s, PreviewScene::NotchIdle, NotchMode::Idle, ThemePreset::Charcoal, HudPosition::Bottom, HudDensity::Standard)
     }),
@@ -205,6 +226,47 @@ pub const PREVIEW_SCENES: &[SceneEntry] = &[
             ThemePreset::Charcoal,
             FontPreset::GeistSf,
             crate::model::PinDock::TopLeft,
+            crate::model::PinStyle::Clean,
+            5,
+            s.handles.clone(),
+        );
+        for (idx, dims) in [(1u64, (900, 560)), (2u64, (920, 580)), (4u64, (960, 600))] {
+            let demo = synthetic_demo_screen(dims.0, dims.1);
+            let px = Pixels::new();
+            px.set(demo.width, demo.height, demo.data);
+            pin.push_capture(Some(idx), format!("/tmp/demo-snap-{idx}.png"), px, dims);
+        }
+        pin.hovered = true;
+        s.preview = PreviewScene::PinOverlay;
+        s.preview_pin = Some(pin);
+    }),
+    ("pin-overlay-clean", |s| {
+        s.theme = ThemePreset::Charcoal;
+        let mut pin = PinOverlayState::new(
+            ThemePreset::Charcoal,
+            FontPreset::GeistSf,
+            crate::model::PinDock::TopLeft,
+            crate::model::PinStyle::Clean,
+            5,
+            s.handles.clone(),
+        );
+        for (idx, dims) in [(1u64, (900, 560)), (2u64, (920, 580)), (4u64, (960, 600))] {
+            let demo = synthetic_demo_screen(dims.0, dims.1);
+            let px = Pixels::new();
+            px.set(demo.width, demo.height, demo.data);
+            pin.push_capture(Some(idx), format!("/tmp/demo-snap-{idx}.png"), px, dims);
+        }
+        pin.hovered = false;
+        s.preview = PreviewScene::PinOverlay;
+        s.preview_pin = Some(pin);
+    }),
+    ("pin-overlay-framed", |s| {
+        s.theme = ThemePreset::Charcoal;
+        let mut pin = PinOverlayState::new(
+            ThemePreset::Charcoal,
+            FontPreset::GeistSf,
+            crate::model::PinDock::TopLeft,
+            crate::model::PinStyle::Framed,
             5,
             s.handles.clone(),
         );
@@ -256,6 +318,7 @@ fn populate_demo_data(s: &mut InboxState) {
         hud_finish: HudFinish::Clean,
         capture_ui_style: crate::model::CaptureUiStyle::Hud,
         pin_dock: crate::model::PinDock::TopLeft,
+        pin_style: crate::model::PinStyle::Clean,
         theme: s.theme.as_str().to_owned(),
         font: FontPreset::GeistSf,
         auto_hide_secs: 5,
@@ -941,6 +1004,6 @@ fn render_pin_preview(pin: &PinOverlayState) -> El {
                 .w_full()
                 .h_full()
                 .center()
-                .child(pin_card_content(pin, true)),
+                .child(pin_card_content(pin, false)),
         )
 }

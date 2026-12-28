@@ -326,6 +326,39 @@ impl CaptureUiStyle {
     }
 }
 
+/// Visual chrome presentation for the Floating Stack / Pinned preview window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PinStyle {
+    /// Clean edge-to-edge preview at rest; controls float in smoothly only on hover.
+    #[default]
+    Clean,
+    /// Framed dark-glass window with a persistent top header bar and bezel.
+    Framed,
+}
+
+impl PinStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Framed => "framed",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "framed" | "header" | "classic" => Self::Framed,
+            _ => Self::Clean,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Clean => "Clean",
+            Self::Framed => "Framed",
+        }
+    }
+}
+
 /// Magnetic screen dock zone where the Floating Stack / Pinned captures hover
 /// (4 screen corners + Top Middle).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -803,6 +836,8 @@ pub struct StoreData {
     pub capture_ui_style: CaptureUiStyle,
     /// Saved screen edge/corner dock location for the Floating Stack / Pinned captures.
     pub pin_dock: PinDock,
+    /// Visual presentation of the Floating Stack window (`Clean` hover-only vs `Framed`).
+    pub pin_style: PinStyle,
     pub theme: String,
     pub font: FontPreset,
     pub auto_hide_secs: u64,
@@ -836,6 +871,7 @@ impl Default for StoreData {
             hud_finish: HudFinish::Clean,
             capture_ui_style: CaptureUiStyle::Hud,
             pin_dock: PinDock::TopLeft,
+            pin_style: PinStyle::Clean,
             theme: "charcoal".into(),
             font: FontPreset::GeistSf,
             auto_hide_secs: 5,
@@ -931,6 +967,7 @@ impl StoreData {
             ("hud_finish".into(), Value::String(self.hud_finish.as_str().into())),
             ("capture_ui_style".into(), Value::String(self.capture_ui_style.as_str().into())),
             ("pin_dock".into(), Value::String(self.pin_dock.as_str().into())),
+            ("pin_style".into(), Value::String(self.pin_style.as_str().into())),
             ("theme".into(), Value::String(self.theme.clone())),
             ("font".into(), Value::String(self.font.as_str().into())),
             ("auto_hide_secs".into(), Value::Uint(self.auto_hide_secs)),
@@ -985,6 +1022,10 @@ impl StoreData {
             .and_then(Value::as_str)
             .map(PinDock::from_str)
             .unwrap_or_default();
+        let pin_style = get("pin_style")
+            .and_then(Value::as_str)
+            .map(PinStyle::from_str)
+            .unwrap_or_default();
         let theme = get("theme")
             .and_then(Value::as_str)
             .unwrap_or("charcoal")
@@ -1035,6 +1076,7 @@ impl StoreData {
             hud_finish,
             capture_ui_style,
             pin_dock,
+            pin_style,
             theme,
             font,
             auto_hide_secs,
@@ -1094,6 +1136,7 @@ mod tests {
             hud_density: HudDensity::Compact,
             capture_ui_style: CaptureUiStyle::FloatingStack,
             pin_dock: PinDock::BottomRight,
+            pin_style: PinStyle::Framed,
             sound_profile: SoundProfile::Thock,
             theme: "clay".into(),
             font: FontPreset::SfMono,
@@ -1116,6 +1159,7 @@ mod tests {
         assert_eq!(round.hud_density, HudDensity::Compact);
         assert_eq!(round.capture_ui_style, CaptureUiStyle::FloatingStack);
         assert_eq!(round.pin_dock, PinDock::BottomRight);
+        assert_eq!(round.pin_style, PinStyle::Framed);
         assert_eq!(round.sound_profile, SoundProfile::Thock);
         assert_eq!(round.theme, "clay");
         assert_eq!(round.font, FontPreset::SfMono);

@@ -369,3 +369,13 @@ pub fn icon_flask(size: f32, color: Color) -> El {
         .line(p(4.7, 10.2, size), p(11.3, 10.2, size), sw, LineCap::Round, color);
     icon_canvas(size, shape)
 }
+
+/// Crisp magnifying glass icon for Settings search.
+pub fn icon_search(size: f32, color: Color) -> El {
+    let sw = (size * 0.11).clamp(1.25, 1.6);
+    let lens = Path::arc(p(6.9, 6.9, size), s(4.2, size), 0.0, TAU);
+    let shape = Shape::new()
+        .stroke_path(&lens, sw, LineCap::Round, color)
+        .line(p(10.0, 10.0, size), p(13.4, 13.4, size), sw, LineCap::Round, color);
+    icon_canvas(size, shape)
+}

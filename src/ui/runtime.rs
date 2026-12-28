@@ -99,10 +99,23 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
     match &ev.key {
         Key::Command(',') => {
-            s.show_settings = !s.show_settings;
             if s.show_settings {
+                s.close_settings();
+            } else {
+                s.recording_bind = None;
+                s.show_settings = true;
                 s.refresh_storage_stats_async();
             }
+            true
+        }
+        Key::Command('f') if s.show_settings => {
+            s.recording_bind = None;
+            s.settings_search.focused = true;
+            true
+        }
+        Key::Text(t) if t == "/" && s.show_settings && !s.settings_search.focused => {
+            s.recording_bind = None;
+            s.settings_search.focused = true;
             true
         }
         Key::Command('w') => {
@@ -118,7 +131,11 @@ fn inbox_on_key(s: &mut InboxState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Escape if s.show_settings => {
-            s.show_settings = false;
+            if !s.settings_search.text.is_empty() {
+                s.settings_search.clear();
+            } else {
+                s.close_settings();
+            }
             true
         }
         Key::Escape => {
@@ -353,6 +370,7 @@ pub fn run_gui() {
         let initial_keybinds = initial_store.keybinds.clone();
         let initial_exp_pin = initial_store.experimental_pin;
         let initial_pin_dock = initial_store.pin_dock;
+        let initial_pin_style = initial_store.pin_style;
 
         let init_handles = handles.clone();
         let init_store = initial_store;
@@ -375,7 +393,7 @@ pub fn run_gui() {
             .standard_menus()
             .on_reopen(|s, _has_visible, _| {
                 s.annotating = None;
-                s.show_settings = false;
+                s.close_settings();
                 s.reload_from_disk();
                 if let Some(h) = s.handles.get() {
                     h.inbox.open();
@@ -447,7 +465,7 @@ pub fn run_gui() {
         );
 
         let pin_handle = app.overlay(
-            OverlaySpec::new("Blurb Pin", (352.0, 232.0), pin_overlay_view)
+            OverlaySpec::new("Blurb Pin", (312.0, 206.0), pin_overlay_view)
                 .options(OverlayOptions {
                     display: DisplayTarget::UnderPointer,
                     follow_pointer: true,
@@ -466,6 +484,7 @@ pub fn run_gui() {
                 initial_theme,
                 initial_font,
                 initial_pin_dock,
+                initial_pin_style,
                 initial_auto_hide,
                 handles.clone(),
             ),

@@ -18,7 +18,7 @@ use rune::{
 use crate::imaging::{RgbaBuffer, png_dimensions, synthetic_demo_screen};
 use crate::model::{
     BindSlot, CaptureUiStyle, FontPreset, HudDensity, HudFinish, HudPosition, Keybinds, PinDock,
-    SoundProfile, StoreData, ToolKind, extract_hashtags, format_shortcut_keycaps,
+    PinStyle, SoundProfile, StoreData, ToolKind, extract_hashtags, format_shortcut_keycaps,
 };
 use crate::platform::{
     capture_region_to_png, copy_png_file_to_clipboard, frontmost_app_name,
@@ -70,6 +70,7 @@ pub struct InboxState {
     pub wizard_demo: WizardDemoState,
     pub show_settings: bool,
     pub settings_tab: SettingsTab,
+    pub settings_search: TextEdit,
     pub recording_bind: Option<BindSlot>,
     pub shortcut_ids: [Option<ShortcutId>; 3],
     pub store: StoreData,
@@ -112,6 +113,7 @@ impl InboxState {
             wizard_demo: WizardDemoState::default(),
             show_settings: false,
             settings_tab: SettingsTab::General,
+            settings_search: TextEdit::new(""),
             recording_bind: None,
             shortcut_ids: [None, None, None],
             store,
@@ -172,6 +174,13 @@ impl InboxState {
         }
     }
 
+    pub fn close_settings(&mut self) {
+        self.recording_bind = None;
+        self.settings_search.clear();
+        self.settings_search.focused = false;
+        self.show_settings = false;
+    }
+
     pub fn open_onboarding(&mut self) {
         self.recording_bind = None;
         self.onboarding_step = 0;
@@ -196,12 +205,17 @@ impl InboxState {
         set_sound_profile(self.store.sound_profile);
         let exp_pin = self.store.experimental_pin;
         let finish = self.store.hud_finish;
+        let pin_style = self.store.pin_style;
         if let Some(h) = self.handles.get() {
             h.notch.update(move |n, _| {
                 n.experimental_pin = exp_pin;
                 n.finish = finish;
             });
             h.capture.update(move |c, _| c.finish = finish);
+            h.pin.update(move |pin, _| {
+                pin.style = pin_style;
+                pin.sync_overlay_geometry();
+            });
         }
         self.rebuild_filtered_cache();
         self.refresh_thumbnails_async();
@@ -433,6 +447,7 @@ pub fn preview_hud(s: &mut InboxState) {
 
     if s.store.capture_ui_style == CaptureUiStyle::FloatingStack {
         let dock = s.store.pin_dock;
+        let style = s.store.pin_style;
         let auto_hide_u64 = s.store.auto_hide_secs;
         let card_px = capture_path
             .as_deref()
@@ -453,6 +468,7 @@ pub fn preview_hud(s: &mut InboxState) {
             h.pin.refollow_pointer();
             h.pin.update(move |pin, _| {
                 pin.dock = dock;
+                pin.style = style;
                 pin.push_capture_with_hold(
                     capture_id,
                     path_str,
@@ -464,7 +480,11 @@ pub fn preview_hud(s: &mut InboxState) {
             });
             h.pin.show();
         }
-        s.banner = Some(format!("Previewing Floating Stack · {}", dock.label()));
+        s.banner = Some(format!(
+            "Previewing Floating Stack · {} · {}",
+            style.label(),
+            dock.label()
+        ));
         return;
     }
 
@@ -522,6 +542,22 @@ pub fn set_pin_dock(s: &mut InboxState, dock: PinDock, tx: &mut Tx) {
         });
     }
     s.banner = Some(format!("Floating Stack docked to {}", dock.label()));
+}
+
+pub fn set_pin_style(s: &mut InboxState, style: PinStyle, tx: &mut Tx) {
+    if s.store.pin_style == style {
+        return;
+    }
+    s.store.pin_style = style;
+    save_store_async(&s.store);
+    trigger(tx, TactileCue::Tick);
+    if let Some(h) = s.handles.get() {
+        h.pin.update(move |pin, _| {
+            pin.style = style;
+            pin.sync_overlay_geometry();
+        });
+    }
+    s.banner = Some(format!("Floating Stack style set to {}", style.label()));
 }
 
 pub fn set_theme(s: &mut InboxState, next: ThemePreset) {
@@ -791,6 +827,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
         let auto_hide = auto_hide_u64 as f64;
         let ui_style = store.capture_ui_style;
         let saved_dock = store.pin_dock;
+        let saved_style = store.pin_style;
         let id = store.next_id.max(1);
         let (raw_path, exported_path) = alloc_media_paths(id);
 
@@ -880,6 +917,7 @@ pub fn finish_region_capture(s: &mut CaptureOverlayState, rect: [f32; 4]) {
                 h.pin.update(move |pin, tx| {
                     crate::sound::haptic(tx, TactileCue::Shutter.haptic());
                     pin.dock = saved_dock;
+                    pin.style = saved_style;
                     pin.push_capture_with_hold(
                         Some(item_id),
                         exported_path_str,
@@ -1081,7 +1119,7 @@ pub fn open_inbox(handles: &Arc<OnceLock<SharedHandles>>) {
     if let Some(h) = handles.get() {
         h.inbox.update(|st, _| {
             st.annotating = None;
-            st.show_settings = false;
+            st.close_settings();
             st.reload_from_disk();
         });
         h.inbox.open();
@@ -1104,7 +1142,7 @@ pub fn open_settings(handles: &Arc<OnceLock<SharedHandles>>) {
 pub fn open_annotate_for_id(handles: &Arc<OnceLock<SharedHandles>>, id: u64) {
     if let Some(h) = handles.get() {
         h.inbox.update(move |st, _| {
-            st.show_settings = false;
+            st.close_settings();
             st.reload_from_disk();
             begin_annotate_in_inbox(st, id);
         });
@@ -1141,7 +1179,7 @@ pub fn begin_annotate_in_inbox(s: &mut InboxState, id: u64) {
     let base_preview = buf.thumbnail(1320, 720);
     let px = Pixels::new();
 
-    s.show_settings = false;
+    s.close_settings();
     let mut session = AnnotateSession {
         item_id: item.id,
         tool: ToolKind::Arrow,
@@ -1340,8 +1378,7 @@ pub fn register_global_slot(
                     h.inbox.hide();
                 } else {
                     s.annotating = None;
-                    s.show_settings = false;
-                    s.recording_bind = None;
+                    s.close_settings();
                     s.reload_from_disk();
                     h.inbox.open();
                     h.inbox.focus();

@@ -22,7 +22,7 @@ use rune::{
 };
 
 use crate::imaging::RgbaBuffer;
-pub use crate::model::PinDock;
+pub use crate::model::{PinDock, PinStyle};
 use crate::model::FontPreset;
 use crate::sound::{TactileCue, haptic, trigger};
 use crate::storage::save_store_async;
@@ -34,13 +34,13 @@ use crate::ui::theme::{
 };
 
 /// Extra canvas breathing room around the box for stacked depth cards, tilt, and drop shadows.
-pub const PIN_STACK_PAD_X: f32 = 38.0;
-pub const PIN_STACK_PAD_Y: f32 = 34.0;
-/// Neat box chrome geometry: integrated header + crisp bezel around screenshot.
-const BOX_HEADER_H: f32 = 30.0;
-const BOX_BEZEL: f32 = 6.0;
+pub const PIN_STACK_PAD_X: f32 = 34.0;
+pub const PIN_STACK_PAD_Y: f32 = 30.0;
+/// Neat box chrome geometry (Framed variant): integrated header + crisp bezel around screenshot.
+const BOX_HEADER_H: f32 = 28.0;
+const BOX_BEZEL: f32 = 4.0;
 /// Extra height added to the box when the split-stack thumbnail picker tray is open.
-const SPLIT_TRAY_H: f32 = 72.0;
+const SPLIT_TRAY_H: f32 = 66.0;
 pub const PIN_MIN_ZOOM: f32 = 0.65;
 pub const PIN_MAX_ZOOM: f32 = 1.90;
 /// Top clearance below the MacBook camera notch / menu bar.
@@ -168,6 +168,8 @@ pub struct PinOverlayState {
     reloading_uids: HashSet<u64>,
     /// Current magnetic dock zone (4 corners + Top Middle, persisted in `StoreData::pin_dock`).
     pub dock: PinDock,
+    /// Visual presentation (`Clean` hover-only chrome vs `Framed` persistent header).
+    pub style: PinStyle,
     /// Live dock preview target while the user is dragging the box.
     pub drag_target_dock: Option<PinDock>,
     /// Incremented whenever the box snaps to a new dock zone to play a fresh spring settle.
@@ -198,6 +200,7 @@ impl PinOverlayState {
         theme: ThemePreset,
         font: FontPreset,
         dock: PinDock,
+        style: PinStyle,
         auto_hide_secs: u64,
         handles: Arc<OnceLock<SharedHandles>>,
     ) -> Self {
@@ -208,6 +211,7 @@ impl PinOverlayState {
             next_uid: 1,
             reloading_uids: HashSet::new(),
             dock,
+            style,
             drag_target_dock: None,
             dock_snap_gen: 0,
             drag_tilt: 0.0,
@@ -235,35 +239,38 @@ impl PinOverlayState {
     pub fn initial_card_size(dims: (u32, u32)) -> (f32, f32) {
         let w = dims.0.max(1) as f32;
         let h = dims.1.max(1) as f32;
-        let logical_w = (w * 0.5).max(200.0);
-        let logical_h = (h * 0.5).max(112.0);
-        let max_w = 300.0_f32;
-        let max_h = 200.0_f32;
+        let logical_w = (w * 0.5).max(176.0);
+        let logical_h = (h * 0.5).max(100.0);
+        let max_w = 252.0_f32;
+        let max_h = 168.0_f32;
         let scale = (max_w / logical_w).min(max_h / logical_h).min(1.0);
-        let cw = (logical_w * scale).round().clamp(200.0, max_w);
-        let ch = (logical_h * scale).round().clamp(112.0, max_h);
+        let cw = (logical_w * scale).round().clamp(176.0, max_w);
+        let ch = (logical_h * scale).round().clamp(100.0, max_h);
         (cw, ch)
     }
 
-    /// Outer dimensions of the machined neat box (header + framed screenshot + bezel).
+    /// Outer dimensions of the floating preview window (edge-to-edge in `Clean`, with header + bezel in `Framed`).
     pub fn box_size(&self) -> (f32, f32) {
-        let base = self.top().map(|c| c.base_size).unwrap_or((280.0, 170.0));
-        let max_w = 680.0_f32;
-        let max_h = 480.0_f32;
+        let base = self.top().map(|c| c.base_size).unwrap_or((232.0, 146.0));
+        let max_w = 640.0_f32;
+        let max_h = 440.0_f32;
         let raw_w = (base.0 * self.zoom).round();
         let raw_h = (base.1 * self.zoom).round();
         let cap = (max_w / raw_w.max(1.0)).min(max_h / raw_h.max(1.0)).min(1.0);
-        let inner_w = (raw_w * cap).clamp(196.0, max_w);
-        let inner_h = (raw_h * cap).clamp(108.0, max_h);
+        let inner_w = (raw_w * cap).clamp(172.0, max_w);
+        let inner_h = (raw_h * cap).clamp(96.0, max_h);
         let tray_h = if self.expanded && self.stack.len() > 1 {
             SPLIT_TRAY_H
         } else {
             0.0
         };
-        (
-            inner_w + BOX_BEZEL * 2.0,
-            BOX_HEADER_H + inner_h + BOX_BEZEL * 2.0 + tray_h,
-        )
+        match self.style {
+            PinStyle::Clean => (inner_w, inner_h + tray_h),
+            PinStyle::Framed => (
+                inner_w + BOX_BEZEL * 2.0,
+                BOX_HEADER_H + inner_h + BOX_BEZEL * 2.0 + tray_h,
+            ),
+        }
     }
 
     pub fn canvas_size(&self) -> (f32, f32) {
@@ -852,7 +859,8 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
     let (canvas_w, canvas_h) = s.canvas_size();
     let opacity = if s.ghost_dim { 0.58 } else { 1.0 };
     let dragging = s.drag_origin.is_some();
-    let show_chrome = force_chrome || s.hovered || dragging;
+    let show_chrome = force_chrome || s.hovered || dragging || s.expanded || s.copied_flash;
+    let is_clean = s.style == PinStyle::Clean;
     let total = s.stack.len();
 
     let mut stage = el()
@@ -907,12 +915,13 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
 
         if depth > 0 {
             let back_opacity = (opacity * (1.0 - 0.12 * depth as f32)).max(0.42);
+            let inner_radius = if is_clean { R_FRAME } else { R_CARD - 2.0 };
             let mut back_inner = el()
                 .w_full()
                 .grow(1.0)
-                .radius(R_CARD - 2.0)
+                .radius(inner_radius)
                 .continuous_corners()
-                .clip_rounded(R_CARD - 2.0)
+                .clip_rounded(inner_radius)
                 .fill(Color::srgb_u8(16, 18, 22));
             if let Some(px) = &card.pixels {
                 back_inner = back_inner.child(
@@ -926,14 +935,13 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
                     .fill(Color::BLACK.alpha(scrim)),
             );
 
-            let back_box = col()
+            let mut back_box = col()
                 .key(format!("pin-card-{}-{}", card.uid, s.dock_snap_gen))
                 .hit()
                 .role("button")
                 .label("Bring capture forward")
                 .absolute(x, y)
                 .size(bw, bh)
-                .px(BOX_BEZEL).py(BOX_BEZEL)
                 .radius(R_FRAME)
                 .continuous_corners()
                 .clip_rounded(R_FRAME)
@@ -949,8 +957,11 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
                 .box_shadow(Shadow::core_animation(0.0, 6.0, 16.0, Color::BLACK.alpha(0.38)))
                 .cursor(Cursor::Pointer)
                 .transition(box_enter.clone())
-                .on_press(|s: &mut PinOverlayState, tx: &mut Tx| s.cycle_next(tx))
-                .child(back_inner);
+                .on_press(|s: &mut PinOverlayState, tx: &mut Tx| s.cycle_next(tx));
+            if !is_clean {
+                back_box = back_box.px(BOX_BEZEL).py(BOX_BEZEL);
+            }
+            let back_box = back_box.child(back_inner);
 
             stage = stage.child(back_box);
             continue;
@@ -960,14 +971,14 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
         let active_item_id = card.item_id;
         let header_label = s
             .drag_target_dock
-            .map(|d| format!("→ {}", d.label()))
+            .map(|d| format!("→ {}", d.short_label()))
             .unwrap_or_else(|| {
                 if s.copied_flash {
                     "Copied".to_owned()
                 } else if s.pinned_hold {
-                    format!("Pinned · {}", s.dock.short_label())
+                    "Pinned".to_owned()
                 } else {
-                    s.dock.label().to_owned()
+                    s.dock.short_label().to_owned()
                 }
             });
 
@@ -980,9 +991,9 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
             } else {
                 "Pin here to hold on screen"
             })
-            .size(22.0, 22.0)
+            .size(20.0, 20.0)
             .center()
-            .radius(5.0)
+            .radius(4.5)
             .fill(if s.pinned_hold {
                 p.accent.alpha(0.22)
             } else {
@@ -1008,8 +1019,10 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
             .key("pin-move-handle")
             .hit()
             .grow(1.0)
-            .h(22.0)
-            .px(5.0)
+            .shrink()
+            .min_w(0.0)
+            .h(20.0)
+            .px(4.0)
             .gap(4.0)
             .center_y()
             .radius(4.5)
@@ -1088,9 +1101,9 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
         let mut header = row()
             .key("pin-box-header")
             .w_full()
-            .h(BOX_HEADER_H)
-            .px(6.0)
-            .gap(3.0)
+            .h(if is_clean { 26.0 } else { BOX_HEADER_H })
+            .px(if is_clean { 4.0 } else { 5.0 })
+            .gap(2.0)
             .center_y()
             .child(pin_hold_btn)
             .child(drag_handle);
@@ -1106,9 +1119,9 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
                     } else {
                         "Split stack to choose or drag any capture"
                     })
-                    .h(20.0)
-                    .px(6.0)
-                    .gap(3.0)
+                    .h(19.0)
+                    .px(5.0)
+                    .gap(2.0)
                     .center()
                     .radius(4.5)
                     .fill(if s.expanded {
@@ -1215,11 +1228,14 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
             .key("pin-image-viewport")
             .w_full()
             .grow(1.0)
-            .radius(R_CARD - 2.0)
-            .continuous_corners()
-            .clip_rounded(R_CARD - 2.0)
-            .fill(Color::srgb_u8(12, 13, 16))
-            .border(1.0, Color::WHITE.alpha(0.08));
+            .fill(Color::srgb_u8(12, 13, 16));
+        if !is_clean {
+            viewport = viewport
+                .radius(R_CARD - 2.0)
+                .continuous_corners()
+                .clip_rounded(R_CARD - 2.0)
+                .border(1.0, Color::WHITE.alpha(0.08));
+        }
 
         let mut drag_surface = el()
             .key("pin-image-drag-surface")
@@ -1236,6 +1252,27 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
             drag_surface = drag_surface.pixels_fit(px, SurfaceFit::Fill);
         }
         viewport = viewport.child(drag_surface);
+
+        let mut header_slot = Some(header);
+
+        // In Clean variant, all top controls float cleanly over the image ONLY on hover/drag/expanded.
+        if is_clean && show_chrome {
+            let floating_header = row()
+                .key("pin-chrome-top")
+                .hit()
+                .pin(Some(6.0), Some(6.0), Some(6.0), None)
+                .h(26.0)
+                .px(2.0)
+                .center_y()
+                .radius(R_CTRL)
+                .continuous_corners()
+                .fill(p.panel_translucent)
+                .border(1.0, Color::WHITE.alpha(0.14))
+                .box_shadow(Shadow::core_animation(0.0, 4.0, 12.0, Color::BLACK.alpha(0.45)))
+                .transition(Transition::opacity().combined(Transition::offset(0.0, -4.0)))
+                .children(header_slot.take());
+            viewport = viewport.child(floating_header);
+        }
 
         // Hover bottom dock bar (4 corners + Top Middle) + Clear All when stacked.
         if show_chrome {
@@ -1284,6 +1321,8 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
                 1.0,
                 if s.pinned_hold {
                     p.accent.alpha(0.70)
+                } else if is_clean {
+                    Color::WHITE.alpha(0.16)
                 } else {
                     p.border_top
                 },
@@ -1293,16 +1332,23 @@ pub fn pin_card_content(s: &PinOverlayState, force_chrome: bool) -> El {
                     p.border_bot
                 },
             )
-            .box_shadow(inset_top_light(p))
-            .child(header)
-            .child(h_seam(p))
-            .child(
-                col()
-                    .w_full()
-                    .grow(1.0)
-                    .px(BOX_BEZEL).py(BOX_BEZEL)
-                    .child(viewport),
-            );
+            .box_shadow(inset_top_light(p));
+
+        if is_clean {
+            box_chassis = box_chassis.child(viewport);
+        } else {
+            box_chassis = box_chassis
+                .children(header_slot.take())
+                .child(h_seam(p))
+                .child(
+                    col()
+                        .w_full()
+                        .grow(1.0)
+                        .px(BOX_BEZEL)
+                        .py(BOX_BEZEL)
+                        .child(viewport),
+                );
+        }
 
         // Split-out stack picker strip: click any thumbnail to bring forward, or drag it straight out!
         if s.expanded && total > 1 {
@@ -1455,8 +1501,8 @@ mod tests {
     #[test]
     fn initial_card_size_clamps_and_preserves_aspect() {
         let (w, h) = PinOverlayState::initial_card_size((1920, 1080));
-        assert!(w <= 300.0 && w >= 200.0);
-        assert!(h <= 200.0 && h >= 112.0);
+        assert!(w <= 252.0 && w >= 176.0);
+        assert!(h <= 168.0 && h >= 100.0);
         let ratio = w / h;
         assert!((ratio - 16.0 / 9.0).abs() < 0.06);
     }
@@ -1478,6 +1524,7 @@ mod tests {
             ThemePreset::Charcoal,
             FontPreset::GeistSf,
             PinDock::TopLeft,
+            PinStyle::Clean,
             5,
             handles,
         );
