@@ -1,0 +1,519 @@
+namespace blurb
+
+// Tactile matte hardware design system for Blurb (1-to-1 with Rune theme.rs
+// + native Blood Liquid Glass & Prism optics).
+
+pub const APP_VERSION: str = "v1.0.0"
+pub const R_FRAME: f32 = 10.0
+pub const R_CARD: f32 = 8.0
+pub const R_CTRL: f32 = 6.0
+
+// Snappy tactile springs matching Rune's SPRING_SNAPPY & SPRING_NOTCH.
+pub const SPRING_SNAPPY: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.14 }
+pub const SPRING_NOTCH: motion.Spring = motion.Spring { duration: 0.30, bounce: 0.18 }
+
+@derive(Copy, Eq, Show)
+pub enum ThemePreset {
+    Charcoal
+    Stone
+    MatteClay
+    Obsidian
+    Porcelain
+}
+
+pub fn ThemePreset.next(t: ThemePreset) -> ThemePreset {
+    match t {
+        .Charcoal => .Obsidian
+        .Obsidian => .Porcelain
+        .Porcelain => .Stone
+        .Stone => .MatteClay
+        .MatteClay => .Charcoal
+    }
+}
+
+pub fn ThemePreset.as_str(t: ThemePreset) -> str {
+    match t {
+        .Charcoal => "charcoal"
+        .Stone => "stone"
+        .MatteClay => "clay"
+        .Obsidian => "obsidian"
+        .Porcelain => "porcelain"
+    }
+}
+
+pub fn ThemePreset.from_str(s: str) -> ThemePreset {
+    match s {
+        "obsidian" | "hex" | "crimson" => .Obsidian
+        "porcelain" | "glass" => .Porcelain
+        "stone" | "stainless" | "light" => .Stone
+        "clay" | "matte_clay" | "orange" => .MatteClay
+        _ => .Charcoal
+    }
+}
+
+pub fn ThemePreset.label(t: ThemePreset) -> str {
+    match t {
+        .Charcoal => "Charcoal"
+        .Stone => "Stone"
+        .MatteClay => "Clay"
+        .Obsidian => "Obsidian"
+        .Porcelain => "Porcelain"
+    }
+}
+
+pub fn ThemePreset.index(t: ThemePreset) -> u64 {
+    match t {
+        .Charcoal => 0
+        .Stone => 1
+        .MatteClay => 2
+        .Obsidian => 3
+        .Porcelain => 4
+    }
+}
+
+pub fn ThemePreset.from_index(i: u64) -> ThemePreset {
+    match i {
+        1 => .Stone
+        2 => .MatteClay
+        3 => .Obsidian
+        4 => .Porcelain
+        _ => .Charcoal
+    }
+}
+
+pub fn ThemePreset.kit_theme(t: ThemePreset) -> ui.tokens.Theme {
+    match t {
+        .Charcoal | .Obsidian => .Dark
+        .Stone | .MatteClay | .Porcelain => .Light
+    }
+}
+
+pub fn ThemePreset.uses_light_glass(t: ThemePreset) -> bool {
+    match t {
+        .Porcelain | .Stone => true
+        _ => false
+    }
+}
+
+pub fn ThemePreset.uses_grain(t: ThemePreset) -> bool {
+    match t {
+        .Obsidian | .Porcelain => false
+        _ => true
+    }
+}
+
+pub fn ThemePreset.accent_hex(t: ThemePreset) -> u64 {
+    match t {
+        .Obsidian => 0xCE4559
+        .Porcelain => 0xBA2A42
+        .Charcoal => 0xCE6A3E
+        .Stone => 0xC45D34
+        .MatteClay => 0x284640
+    }
+}
+
+pub struct Palette {
+    pub bg_top: ui.Color
+    pub bg_bot: ui.Color
+    pub header_bg: ui.Color
+    pub header_text: ui.Color
+    pub header_muted: ui.Color
+    pub panel_top: ui.Color
+    pub panel_bot: ui.Color
+    pub well: ui.Color
+    pub surface: ui.Color
+    pub surface_hover: ui.Color
+    pub btn_top: ui.Color
+    pub btn_bot: ui.Color
+    pub primary_top: ui.Color
+    pub primary_bot: ui.Color
+    pub primary_text: ui.Color
+    pub border: ui.Color
+    pub border_strong: ui.Color
+    pub border_top: ui.Color
+    pub divider: ui.Color
+    pub text: ui.Color
+    pub text_secondary: ui.Color
+    pub text_muted: ui.Color
+    pub accent: ui.Color
+    pub check_fill: ui.Color
+    pub check_ink: ui.Color
+    pub amber: ui.Color
+    pub shadow_alpha: f32
+    pub notch_bg_top: ui.Color
+    pub notch_bg_bot: ui.Color
+    pub notch_text: ui.Color
+    pub notch_muted: ui.Color
+}
+
+pub fn ThemePreset.palette(t: ThemePreset) -> Palette {
+    match t {
+        // Bead-blasted anodized dark graphite + muted matte orange keys
+        .Charcoal => Palette {
+            bg_top: ui.Color.from_rgb(0x171718, 1.0)
+            bg_bot: ui.Color.from_rgb(0x121213, 1.0)
+            header_bg: ui.Color.from_rgb(0x1B1B1D, 1.0)
+            header_text: ui.Color.from_rgb(0xEFECE8, 1.0)
+            header_muted: ui.Color.from_rgb(0x888580, 1.0)
+            panel_top: ui.Color.from_rgb(0x202022, 1.0)
+            panel_bot: ui.Color.from_rgb(0x1B1B1D, 1.0)
+            well: ui.Color.from_rgb(0x121214, 1.0)
+            surface: ui.Color.from_rgb(0x262629, 1.0)
+            surface_hover: ui.Color.from_rgb(0x2E2E32, 1.0)
+            btn_top: ui.Color.from_rgb(0x2A2A2D, 1.0)
+            btn_bot: ui.Color.from_rgb(0x222225, 1.0)
+            primary_top: ui.Color.from_rgb(0xCE6A3E, 1.0)
+            primary_bot: ui.Color.from_rgb(0xB8582E, 1.0)
+            primary_text: ui.Color.from_rgb(0xFAF6F2, 1.0)
+            border: ui.Color.from_rgb(0x2B2B2F, 1.0)
+            border_strong: ui.Color.from_rgb(0x3B3B41, 1.0)
+            border_top: ui.Color.from_rgb(0xFFFFFF, 0.11)
+            divider: ui.Color.from_rgb(0x28282C, 1.0)
+            text: ui.Color.from_rgb(0xEFECE8, 1.0)
+            text_secondary: ui.Color.from_rgb(0x9D9994, 1.0)
+            text_muted: ui.Color.from_rgb(0x686561, 1.0)
+            accent: ui.Color.from_rgb(0xC9653A, 1.0)
+            check_fill: ui.Color.from_rgb(0xC9653A, 1.0)
+            check_ink: ui.Color.from_rgb(0xFAF6F2, 1.0)
+            amber: ui.Color.from_rgb(0xDBA12A, 1.0)
+            shadow_alpha: 0.36
+            notch_bg_top: ui.Color.from_rgb(0x141416, 1.0)
+            notch_bg_bot: ui.Color.from_rgb(0x0B0B0C, 1.0)
+            notch_text: ui.Color.from_rgb(0xF3F0EC, 1.0)
+            notch_muted: ui.Color.from_rgb(0x908C86, 1.0)
+        }
+        // Neutral bead-blasted light gray aluminum + muted matte orange keys
+        .Stone => Palette {
+            bg_top: ui.Color.from_rgb(0xE7E6E3, 1.0)
+            bg_bot: ui.Color.from_rgb(0xDFDED9, 1.0)
+            header_bg: ui.Color.from_rgb(0xF1F0EC, 1.0)
+            header_text: ui.Color.from_rgb(0x1A1918, 1.0)
+            header_muted: ui.Color.from_rgb(0x74716B, 1.0)
+            panel_top: ui.Color.from_rgb(0xF7F6F3, 1.0)
+            panel_bot: ui.Color.from_rgb(0xF0EFEA, 1.0)
+            well: ui.Color.from_rgb(0xDDDCD6, 1.0)
+            surface: ui.Color.from_rgb(0xECEBE6, 1.0)
+            surface_hover: ui.Color.from_rgb(0xE3E1DB, 1.0)
+            btn_top: ui.Color.from_rgb(0xF6F5F1, 1.0)
+            btn_bot: ui.Color.from_rgb(0xE8E6E0, 1.0)
+            primary_top: ui.Color.from_rgb(0xC86238, 1.0)
+            primary_bot: ui.Color.from_rgb(0xB2512A, 1.0)
+            primary_text: ui.Color.from_rgb(0xFAF7F2, 1.0)
+            border: ui.Color.from_rgb(0xD5D3CC, 1.0)
+            border_strong: ui.Color.from_rgb(0xC0BDB4, 1.0)
+            border_top: ui.Color.from_rgb(0xFFFFFF, 0.86)
+            divider: ui.Color.from_rgb(0xDFDDD6, 1.0)
+            text: ui.Color.from_rgb(0x1B1A18, 1.0)
+            text_secondary: ui.Color.from_rgb(0x5A5751, 1.0)
+            text_muted: ui.Color.from_rgb(0x87837B, 1.0)
+            accent: ui.Color.from_rgb(0xC45D34, 1.0)
+            check_fill: ui.Color.from_rgb(0xC45D34, 1.0)
+            check_ink: ui.Color.from_rgb(0xFAF7F2, 1.0)
+            amber: ui.Color.from_rgb(0xC5840E, 1.0)
+            shadow_alpha: 0.12
+            notch_bg_top: ui.Color.from_rgb(0x18181A, 1.0)
+            notch_bg_bot: ui.Color.from_rgb(0x0E0E10, 1.0)
+            notch_text: ui.Color.from_rgb(0xF3F0EC, 1.0)
+            notch_muted: ui.Color.from_rgb(0x908C86, 1.0)
+        }
+        // Powder-coated matte orange shell + warm bone cards + deep forest-slate keys
+        .MatteClay => Palette {
+            bg_top: ui.Color.from_rgb(0xCC6C44, 1.0)
+            bg_bot: ui.Color.from_rgb(0xBC5D36, 1.0)
+            header_bg: ui.Color.from_rgb(0xC76740, 1.0)
+            header_text: ui.Color.from_rgb(0xFAF5EE, 1.0)
+            header_muted: ui.Color.from_rgb(0xFAF5EE, 0.78)
+            panel_top: ui.Color.from_rgb(0xF7F2EA, 1.0)
+            panel_bot: ui.Color.from_rgb(0xEFE8DC, 1.0)
+            well: ui.Color.from_rgb(0xE3DACB, 1.0)
+            surface: ui.Color.from_rgb(0xEDE5D8, 1.0)
+            surface_hover: ui.Color.from_rgb(0xE4DACB, 1.0)
+            btn_top: ui.Color.from_rgb(0xF2EBE0, 1.0)
+            btn_bot: ui.Color.from_rgb(0xE5DCCD, 1.0)
+            primary_top: ui.Color.from_rgb(0x243935, 1.0)
+            primary_bot: ui.Color.from_rgb(0x1A2B28, 1.0)
+            primary_text: ui.Color.from_rgb(0xF7F2EA, 1.0)
+            border: ui.Color.from_rgb(0xDDD3C3, 1.0)
+            border_strong: ui.Color.from_rgb(0xC7B9A4, 1.0)
+            border_top: ui.Color.from_rgb(0xFFFFFF, 0.65)
+            divider: ui.Color.from_rgb(0xE0D6C6, 1.0)
+            text: ui.Color.from_rgb(0x1E1B18, 1.0)
+            text_secondary: ui.Color.from_rgb(0x575047, 1.0)
+            text_muted: ui.Color.from_rgb(0x887E72, 1.0)
+            accent: ui.Color.from_rgb(0x284640, 1.0)
+            check_fill: ui.Color.from_rgb(0x2B5048, 1.0)
+            check_ink: ui.Color.from_rgb(0xFAF5EE, 1.0)
+            amber: ui.Color.from_rgb(0xC98A22, 1.0)
+            shadow_alpha: 0.22
+            notch_bg_top: ui.Color.from_rgb(0x1C1A18, 1.0)
+            notch_bg_bot: ui.Color.from_rgb(0x11100F, 1.0)
+            notch_text: ui.Color.from_rgb(0xFAF5EE, 1.0)
+            notch_muted: ui.Color.from_rgb(0xA69C90, 1.0)
+        }
+        // Blood Hex signature Obsidian + Garnet Red (`#080808/#161616/#1C1C1C` + `#CE4559`)
+        .Obsidian => Palette {
+            bg_top: ui.Color.from_rgb(0x0E0E10, 1.0)
+            bg_bot: ui.Color.from_rgb(0x080809, 1.0)
+            header_bg: ui.Color.from_rgb(0x111113, 1.0)
+            header_text: ui.Color.from_rgb(0xF0F0F2, 1.0)
+            header_muted: ui.Color.from_rgb(0x888890, 1.0)
+            panel_top: ui.Color.from_rgb(0x1C1C1F, 1.0)
+            panel_bot: ui.Color.from_rgb(0x161618, 1.0)
+            well: ui.Color.from_rgb(0x111113, 1.0)
+            surface: ui.Color.from_rgb(0x271C1F, 1.0)
+            surface_hover: ui.Color.from_rgb(0x28282C, 1.0)
+            btn_top: ui.Color.from_rgb(0x262629, 1.0)
+            btn_bot: ui.Color.from_rgb(0x1E1E21, 1.0)
+            primary_top: ui.Color.from_rgb(0xCE4559, 1.0)
+            primary_bot: ui.Color.from_rgb(0xB43649, 1.0)
+            primary_text: ui.Color.from_rgb(0xFFF7F8, 1.0)
+            border: ui.Color.from_rgb(0x2B2B2F, 1.0)
+            border_strong: ui.Color.from_rgb(0x3D282D, 1.0)
+            border_top: ui.Color.from_rgb(0xFFFFFF, 0.09)
+            divider: ui.Color.from_rgb(0x262629, 1.0)
+            text: ui.Color.from_rgb(0xF0F0F2, 1.0)
+            text_secondary: ui.Color.from_rgb(0xA6A6AE, 1.0)
+            text_muted: ui.Color.from_rgb(0x72727B, 1.0)
+            accent: ui.Color.from_rgb(0xCE4559, 1.0)
+            check_fill: ui.Color.from_rgb(0xCE4559, 1.0)
+            check_ink: ui.Color.from_rgb(0xFFF7F8, 1.0)
+            amber: ui.Color.from_rgb(0xF5A623, 1.0)
+            shadow_alpha: 0.44
+            notch_bg_top: ui.Color.from_rgb(0x0A0A10, 1.0)
+            notch_bg_bot: ui.Color.from_rgb(0x06060A, 1.0)
+            notch_text: ui.Color.from_rgb(0xF2F2F5, 1.0)
+            notch_muted: ui.Color.from_rgb(0x9898A2, 1.0)
+        }
+        // Tahoe Porcelain Liquid Glass (`#F3F3F5/#FFFFFF` + Garnet Crimson `#BA2A42`)
+        .Porcelain => Palette {
+            bg_top: ui.Color.from_rgb(0xF5F5F8, 1.0)
+            bg_bot: ui.Color.from_rgb(0xECECF1, 1.0)
+            header_bg: ui.Color.from_rgb(0xFAFAFC, 1.0)
+            header_text: ui.Color.from_rgb(0x141418, 1.0)
+            header_muted: ui.Color.from_rgb(0x6E6E78, 1.0)
+            panel_top: ui.Color.from_rgb(0xFFFFFF, 1.0)
+            panel_bot: ui.Color.from_rgb(0xFAFAFC, 1.0)
+            well: ui.Color.from_rgb(0xEEEEF2, 1.0)
+            surface: ui.Color.from_rgb(0xF4E6EA, 1.0)
+            surface_hover: ui.Color.from_rgb(0xECECF1, 1.0)
+            btn_top: ui.Color.from_rgb(0xFFFFFF, 1.0)
+            btn_bot: ui.Color.from_rgb(0xF2F2F6, 1.0)
+            primary_top: ui.Color.from_rgb(0xBA2A42, 1.0)
+            primary_bot: ui.Color.from_rgb(0x9F2136, 1.0)
+            primary_text: ui.Color.from_rgb(0xFFFFFF, 1.0)
+            border: ui.Color.from_rgb(0xE2E2E8, 1.0)
+            border_strong: ui.Color.from_rgb(0xD2D2DA, 1.0)
+            border_top: ui.Color.from_rgb(0xFFFFFF, 0.96)
+            divider: ui.Color.from_rgb(0xE8E8EE, 1.0)
+            text: ui.Color.from_rgb(0x141418, 1.0)
+            text_secondary: ui.Color.from_rgb(0x5A5A64, 1.0)
+            text_muted: ui.Color.from_rgb(0x888894, 1.0)
+            accent: ui.Color.from_rgb(0xBA2A42, 1.0)
+            check_fill: ui.Color.from_rgb(0xBA2A42, 1.0)
+            check_ink: ui.Color.from_rgb(0xFFFFFF, 1.0)
+            amber: ui.Color.from_rgb(0xBA6C00, 1.0)
+            shadow_alpha: 0.10
+            notch_bg_top: ui.Color.from_rgb(0xF7F7FA, 1.0)
+            notch_bg_bot: ui.Color.from_rgb(0xECECF1, 1.0)
+            notch_text: ui.Color.from_rgb(0x141418, 1.0)
+            notch_muted: ui.Color.from_rgb(0x666672, 1.0)
+        }
+    }
+}
+
+// Resolved typography scale matching Blurb's FontPreset.
+pub struct TypeScale {
+    pub title: ui.Font
+    pub body: ui.Font
+    pub body_medium: ui.Font
+    pub label: ui.Font
+    pub meta: ui.Font
+    pub small: ui.Font
+    pub mono: ui.Font
+}
+
+// Custom Geist font face slots registered on Runner (when Geist TTF is present).
+pub const FACE_GEIST_REG: u8 = ui.FACE_USER
+pub const FACE_GEIST_MED: u8 = ui.FACE_USER + 1u8
+pub const FACE_GEIST_SEMI: u8 = ui.FACE_USER + 2u8
+pub const FACE_GEIST_MONO: u8 = ui.FACE_USER + 3u8
+
+pub fn TypeScale.for_font(preset: FontPreset, has_geist: bool) -> TypeScale {
+    let reg = if has_geist { FACE_GEIST_REG } else { ui.FACE_REGULAR }
+    let med = if has_geist { FACE_GEIST_MED } else { ui.FACE_MEDIUM }
+    let semi = if has_geist { FACE_GEIST_SEMI } else { ui.FACE_SEMIBOLD }
+    let gmono = if has_geist { FACE_GEIST_MONO } else { ui.FACE_MONO }
+    match preset {
+        .GeistSf => TypeScale {
+            title: ui.Font { size_pt: 13.5, face: semi, explicit_face: true }
+            body: ui.Font { size_pt: 13.0, face: reg, explicit_face: true }
+            body_medium: ui.Font { size_pt: 13.0, face: semi, explicit_face: true }
+            label: ui.Font { size_pt: 12.0, face: med, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
+            small: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO, explicit_face: true }
+        }
+        .SfMono => TypeScale {
+            title: ui.Font { size_pt: 12.5, face: ui.FACE_MONO, explicit_face: true }
+            body: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true }
+            body_medium: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true }
+            label: ui.Font { size_pt: 11.5, face: ui.FACE_MONO, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
+            small: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO, explicit_face: true }
+        }
+        .Geist => TypeScale {
+            title: ui.Font { size_pt: 13.5, face: semi, explicit_face: true }
+            body: ui.Font { size_pt: 13.0, face: reg, explicit_face: true }
+            body_medium: ui.Font { size_pt: 13.0, face: semi, explicit_face: true }
+            label: ui.Font { size_pt: 12.0, face: med, explicit_face: true }
+            meta: ui.Font { size_pt: 11.5, face: reg, explicit_face: true }
+            small: ui.Font { size_pt: 11.0, face: med, explicit_face: true }
+            mono: ui.Font { size_pt: 11.0, face: gmono, explicit_face: true }
+        }
+        .GeistMono => TypeScale {
+            title: ui.Font { size_pt: 12.5, face: gmono, explicit_face: true }
+            body: ui.Font { size_pt: 12.0, face: gmono, explicit_face: true }
+            body_medium: ui.Font { size_pt: 12.0, face: gmono, explicit_face: true }
+            label: ui.Font { size_pt: 11.5, face: gmono, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
+            small: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
+        }
+    }
+}
+
+// Reusable tactile hardware Style builders (2-stop gradients + squircles + shadows).
+
+pub fn style_bg(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.bg_bot)
+        gradient: .Some(ui.Gradient { from: p.bg_top, to: p.bg_bot, vertical: true, rim_alpha: 0.0 })
+    }
+}
+
+pub fn style_card(p: Palette) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.panel_bot)
+        gradient: .Some(ui.Gradient { from: p.panel_top, to: p.panel_bot, vertical: true, rim_alpha: 0.14 })
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: R_CARD
+        corners: .Squircle
+        shadow_blur: 10.0
+        shadow_dy: 3.0
+        shadow_alpha: p.shadow_alpha
+        clip_children: true
+    }
+}
+
+pub fn style_primary_btn(p: Palette, font: ui.Font) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.primary_bot)
+        hover_bg: .Some(p.primary_top)
+        pressed_bg: .Some(p.primary_bot)
+        gradient: .Some(ui.Gradient { from: p.primary_top, to: p.primary_bot, vertical: true, rim_alpha: 0.18 })
+        border: .Some(ui.Color.from_rgb(0xE89268, 0.28))
+        border_w: 1.0
+        radius: R_CTRL
+        corners: .Squircle
+        pad: ui.Insets.xy(12.0, 6.0)
+        color: .Some(p.primary_text)
+        font
+        shadow_blur: 4.0
+        shadow_dy: 1.0
+        shadow_alpha: p.shadow_alpha
+    }
+}
+
+pub fn style_tactile_btn(p: Palette, font: ui.Font) -> ui.Style {
+    ui.Style {
+        bg: .Some(p.btn_bot)
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.well)
+        gradient: .Some(ui.Gradient { from: p.btn_top, to: p.btn_bot, vertical: true, rim_alpha: 0.16 })
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: R_CTRL
+        corners: .Squircle
+        pad: ui.Insets.xy(10.0, 6.0)
+        color: .Some(p.text)
+        font
+        shadow_blur: 4.0
+        shadow_dy: 1.0
+        shadow_alpha: p.shadow_alpha * 0.65
+    }
+}
+
+// Native Blood GPU surface finish for the Notch HUD & Appearance preview swatches.
+pub fn style_hud_surface(finish: HudFinish, _p: Palette, radius: f32) -> ui.Style {
+    match finish {
+        // Pure OLED jet-black matching docs/screenshots/hero-notch.png 1-to-1!
+        .Clean => ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x000000, 1.0))
+            border_w: 0.0
+            radius
+            corners: .Squircle
+            clip_children: true
+            shadow_blur: 22.0
+            shadow_dy: 8.0
+            shadow_alpha: 0.55
+        }
+        // Deep smoked obsidian Liquid Glass + subtle optical prism rim (never milky gray!)
+        .LiquidGlassPrism => ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x06070A, 0.90))
+            border: .Some(ui.Color.from_rgb(0x98B8DC, 0.20))
+            border_w: 1.0
+            radius
+            corners: .Squircle
+            clip_children: true
+            glass: .Surface
+            glass_rim: .Some(ui.GlassRim {
+                width: 0.9
+                glow_spread: 12.0
+                glow: 0.09
+                prism: 0.42
+                sheen: 0.45
+                corner: 0.45
+                wash: 0.03
+            })
+            shadow_blur: 22.0
+            shadow_dy: 8.0
+            shadow_alpha: 0.52
+        }
+        .TitaniumAfterburner => ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x0B0E16, 0.98))
+            gradient: .Some(ui.Gradient {
+                from: ui.Color.from_rgb(0x131A2C, 1.0)
+                to: ui.Color.from_rgb(0x1A100E, 1.0)
+                vertical: true
+                rim_alpha: 0.16
+            })
+            border: .Some(ui.Color.from_rgb(0xD88248, 0.28))
+            border_w: 1.0
+            radius
+            corners: .Squircle
+            clip_children: true
+            shadow_blur: 20.0
+            shadow_dy: 7.0
+            shadow_alpha: 0.52
+        }
+        .MetallicCaustic => ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x090F12, 0.96))
+            gradient: .Some(ui.Gradient {
+                from: ui.Color.from_rgb(0x142228, 1.0)
+                to: ui.Color.from_rgb(0x080C0E, 1.0)
+                vertical: true
+                rim_alpha: 0.16
+            })
+            border: .Some(ui.Color.from_rgb(0x78CCD8, 0.24))
+            border_w: 1.0
+            radius
+            corners: .Squircle
+            clip_children: true
+            shadow_blur: 20.0
+            shadow_dy: 7.0
+            shadow_alpha: 0.50
+        }
+    }
+}

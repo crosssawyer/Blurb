@@ -1,0 +1,77 @@
+namespace blurb
+
+// macOS platform bridge using `blurb_host` native ObjC shims
+// (NSPasteboard PNG/text, NSWorkspace Finder/URL/privacy, frontmost app, Dock visibility,
+// multi-display cursor tracking, and interactive screen capture).
+
+pub fn png_dimensions(bytes: [u8]) -> (u32, u32) {
+    if bytes.len() < 24 {
+        return (0, 0)
+    }
+    if bytes[0] != 0x89 || bytes[1] != 0x50 || bytes[2] != 0x4E || bytes[3] != 0x47 {
+        return (0, 0)
+    }
+    let w = (bytes[16].to_u32() << 24) | (bytes[17].to_u32() << 16) | (bytes[18].to_u32() << 8) | bytes[19].to_u32()
+    let h = (bytes[20].to_u32() << 24) | (bytes[21].to_u32() << 16) | (bytes[22].to_u32() << 8) | bytes[23].to_u32()
+    (w, h)
+}
+
+pub fn capture_interactive_to_png(dst: str) -> Option<(u32, u32)> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    try {
+        ensure_dirs()?
+        let cmd = std.sys.command("screencapture")
+        cmd.args = ["-i", "-x", "-t", "png", dst.clone()]
+        let _ = std.sys.Process.run(cmd)?
+        if !std.sys.Fs.exists(dst)? {
+            return .None
+        }
+        let bytes = std.sys.Fs.read(dst)?
+        .Some(png_dimensions(bytes))
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.sys.Nonzero { .. } => .None
+    }
+}
+
+pub fn copy_png_to_clipboard(path: str) -> bool needs { blurb_host.SystemHost } {
+    blurb_host.copy_png_file(path)
+}
+
+pub fn copy_text_to_clipboard(text: str) -> bool needs { blurb_host.SystemHost } {
+    blurb_host.copy_text(text)
+}
+
+pub fn frontmost_app_name() -> Option<str> needs { blurb_host.SystemHost } {
+    let name = blurb_host.frontmost_app()
+    if name.trim().is_empty() || name == "Blurb" || name == "Blurb Dev" || name == "blurb" {
+        .None
+    } else {
+        .Some(name)
+    }
+}
+
+pub fn open_folder(path: str) needs { blurb_host.SystemHost } {
+    let _ = blurb_host.reveal_path(path, false)
+}
+
+pub fn open_data_dir() needs { std.sys.Env, std.sys.Fs, blurb_host.SystemHost } {
+    let _ = try {
+        ensure_dirs()?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    open_folder(data_dir())
+}
+
+pub fn sync_dock_visibility(visible: bool) needs { blurb_host.SystemHost } {
+    let _ = blurb_host.SystemHost.set_dock_visible(if visible { 1 } else { 0 })
+}
+
+pub fn open_screen_recording_privacy() needs { blurb_host.SystemHost } {
+    let _ = blurb_host.SystemHost.open_privacy_pane(blurb_host.PRIVACY_SCREEN_CAPTURE)
+}
+
+pub fn open_accessibility_privacy() needs { blurb_host.SystemHost } {
+    let _ = blurb_host.SystemHost.open_privacy_pane(blurb_host.PRIVACY_ACCESSIBILITY)
+}

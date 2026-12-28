@@ -1,0 +1,82 @@
+/// `blurb_host`: thin macOS OS bridges for Blurb Blood
+/// (global CGEventTap hotkeys, NSStatusBar menu bar, CoreAudio/AVAudioEngine PCM playback,
+/// Force Touch haptics, NSPasteboard PNG/text, frontmost app, multi-display cursor tracking,
+/// Dock visibility toggle, and System Settings privacy deep-links).
+/// Zero business logic — all state machines, sound synthesis, imaging, and UI live in `src/`.
+Package {
+    name: "blurb_host"
+    caps: [.Fs, .Clock, .Env, .Process]
+    deps: []
+    ffi: Ffi {
+        symbols: [
+            "blurb_mac_*",
+        ]
+        macos: Link {
+            c_sources: [
+                "mac/runtime_mac.m",
+                "mac/audio_mac.m",
+                "mac/hotkey_mac.m",
+                "mac/status_mac.m",
+                "mac/capture_mac.m",
+                "mac/drag_mac.m",
+                "mac/ipc_mac.m",
+                "mac/floating_bar_views.m",
+                "mac/floating_bar_ffi.m",
+                "mac/floating_bar_mac.m",
+                "mac/floating_stack_mac.m",
+            ]
+            include_dirs: ["mac"]
+            c_flags: ["-fobjc-arc", "-O3", "-Wall", "-Wextra", "-Werror"]
+            frameworks: [
+                "AppKit",
+                "Foundation",
+                "QuartzCore",
+                "AVFoundation",
+                "AudioToolbox",
+                "CoreGraphics",
+                "ApplicationServices",
+                "Carbon",
+                "ScreenCaptureKit",
+                "ImageIO",
+                "UniformTypeIdentifiers",
+            ]
+        }
+        windows: Link {
+            c_sources: [
+                "windows/runtime_win.c",
+                "windows/audio_hotkey_status_win.c",
+                "windows/capture_bar_win.c",
+            ]
+            include_dirs: ["windows", "mac"]
+            c_flags: [
+                "-std=c11",
+                "-O3",
+                "-DWIN32_LEAN_AND_MEAN",
+                "-DNOMINMAX",
+                "-DUNICODE",
+                "-D_UNICODE",
+                "-DCOBJMACROS",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+            ]
+            libs: [
+                "user32",
+                "gdi32",
+                "shell32",
+                "advapi32",
+                "ole32",
+                "uuid",
+                "winhttp",
+                "winmm",
+                "windowscodecs",
+                "dwmapi",
+                "shcore",
+            ]
+        }
+    }
+    batches: [
+        Batch { name: "blurb_host", include: ["libs/blurb_host/*.blood"], exclude: ["libs/blurb_host/*_tests.blood"] }
+    ]
+}

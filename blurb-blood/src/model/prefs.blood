@@ -1,0 +1,204 @@
+namespace blurb
+
+/// Whole-app post-capture UI mode: Classic HUD vs Floating Stack.
+@derive(Copy, Eq, Show, std.Json)
+pub enum CaptureUiStyle {
+    Hud
+    FloatingStack
+}
+
+pub fn CaptureUiStyle.as_str(s: CaptureUiStyle) -> str {
+    match s {
+        .Hud => "hud"
+        .FloatingStack => "floating_stack"
+    }
+}
+
+pub fn CaptureUiStyle.from_str(s: str) -> CaptureUiStyle {
+    match s {
+        "floating_stack" | "stack" => .FloatingStack
+        _ => .Hud
+    }
+}
+
+pub fn CaptureUiStyle.label(s: CaptureUiStyle) -> str {
+    match s {
+        .Hud => "Classic HUD"
+        .FloatingStack => "Floating Stack"
+    }
+}
+
+pub fn CaptureUiStyle.index(s: CaptureUiStyle) -> u64 {
+    match s {
+        .Hud => 0
+        .FloatingStack => 1
+    }
+}
+
+pub fn CaptureUiStyle.from_index(i: u64) -> CaptureUiStyle {
+    if i == 1 { .FloatingStack } else { .Hud }
+}
+
+/// Visual presentation for the Floating Stack / Pinned preview window.
+@derive(Copy, Eq, Show, std.Json)
+pub enum PinStyle {
+    Clean
+    Framed
+}
+
+pub fn PinStyle.as_str(s: PinStyle) -> str {
+    match s {
+        .Clean => "clean"
+        .Framed => "framed"
+    }
+}
+
+pub fn PinStyle.from_str(s: str) -> PinStyle {
+    match s {
+        "framed" | "header" | "classic" => .Framed
+        _ => .Clean
+    }
+}
+
+pub fn PinStyle.label(s: PinStyle) -> str {
+    match s {
+        .Clean => "Clean"
+        .Framed => "Framed"
+    }
+}
+
+pub fn PinStyle.index(s: PinStyle) -> u64 {
+    match s {
+        .Clean => 0
+        .Framed => 1
+    }
+}
+
+pub fn PinStyle.from_index(i: u64) -> PinStyle {
+    if i == 1 { .Framed } else { .Clean }
+}
+
+/// Magnetic screen dock zone where the Floating Stack / Pinned captures hover
+/// (4 screen corners + Top Middle).
+@derive(Copy, Eq, Show, std.Json)
+pub enum PinDock {
+    TopLeft
+    BelowNotch
+    TopRight
+    BottomLeft
+    BottomRight
+}
+
+pub fn PinDock.as_str(d: PinDock) -> str {
+    match d {
+        .TopLeft => "top_left"
+        .BelowNotch => "below_notch"
+        .TopRight => "top_right"
+        .BottomLeft => "bottom_left"
+        .BottomRight => "bottom_right"
+    }
+}
+
+pub fn PinDock.from_str(s: str) -> PinDock {
+    match s {
+        "below_notch" | "notch" | "top_middle" => .BelowNotch
+        "top_right" | "right" => .TopRight
+        "bottom_left" => .BottomLeft
+        "bottom_right" => .BottomRight
+        _ => .TopLeft
+    }
+}
+
+pub fn PinDock.label(d: PinDock) -> str {
+    match d {
+        .TopLeft => "Top Left"
+        .BelowNotch => "Top Middle"
+        .TopRight => "Top Right"
+        .BottomLeft => "Bottom Left"
+        .BottomRight => "Bottom Right"
+    }
+}
+
+pub fn PinDock.short_label(d: PinDock) -> str {
+    match d {
+        .TopLeft => "Top Left"
+        .BelowNotch => "Top Mid"
+        .TopRight => "Top Right"
+        .BottomLeft => "Bot Left"
+        .BottomRight => "Bot Right"
+    }
+}
+
+pub fn PinDock.index(d: PinDock) -> u64 {
+    match d {
+        .TopLeft => 0
+        .BelowNotch => 1
+        .TopRight => 2
+        .BottomLeft => 3
+        .BottomRight => 4
+    }
+}
+
+pub fn PinDock.from_index(i: u64) -> PinDock {
+    match i {
+        1 => .BelowNotch
+        2 => .TopRight
+        3 => .BottomLeft
+        4 => .BottomRight
+        _ => .TopLeft
+    }
+}
+
+/// Acoustic sound pack for captures, pins, stack switches, and UI detents.
+@derive(Copy, Eq, Show, std.Json)
+pub enum SoundProfile {
+    Classic
+    Thock
+    Creamy
+    Glass
+}
+
+pub fn SoundProfile.as_str(p: SoundProfile) -> str {
+    match p {
+        .Classic => "classic"
+        .Thock => "thock"
+        .Creamy => "creamy"
+        .Glass => "glass"
+    }
+}
+
+pub fn SoundProfile.from_str(s: str) -> SoundProfile {
+    match s {
+        "thock" => .Thock
+        "creamy" => .Creamy
+        "glass" => .Glass
+        _ => .Classic
+    }
+}
+
+pub fn SoundProfile.label(p: SoundProfile) -> str {
+    match p {
+        .Classic => "Classic"
+        .Thock => "Thock"
+        .Creamy => "Creamy"
+        .Glass => "Glass"
+    }
+}
+
+pub fn SoundProfile.index(p: SoundProfile) -> u64 {
+    match p {
+        .Classic => 0
+        .Thock => 1
+        .Creamy => 2
+        .Glass => 3
+    }
+}
+
+pub fn SoundProfile.from_index(i: u64) -> SoundProfile {
+    match i {
+        1 => .Thock
+        2 => .Creamy
+        3 => .Glass
+        _ => .Classic
+    }
+}

@@ -1,0 +1,128 @@
+name: Release Blurb v1.0 (macOS & Windows)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.25 toolchain
+        run: |
+          bash blurb-blood/scripts/install-toolchain.sh
+          bash blurb-blood/scripts/bootstrap.sh
+
+      - name: Run checks, tests & Release build
+        run: |
+          bash blurb-blood/scripts/test.sh
+          bash blurb-blood/scripts/build.sh --release --fast
+
+      - name: Package macOS DMG and ZIP
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: |
+          VER="${TAG#v}"
+          mkdir -p release-out
+          ditto -c -k --sequesterRsrc --keepParent "blurb-blood/dist/Blurb.app" "release-out/Blurb-${VER}-macos-arm64.zip"
+          DMG_STAGE="$(mktemp -d)"
+          cp -R "blurb-blood/dist/Blurb.app" "$DMG_STAGE/"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "Blurb ${VER}" -srcfolder "$DMG_STAGE" -ov -format UDZO "release-out/Blurb-${VER}-macos-arm64.dmg"
+          rm -rf "$DMG_STAGE"
+          ls -lh release-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blurb-macos-arm64
+          path: release-out/*
+
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate LLVM clang.exe and lld-link.exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in "/c/Program Files/LLVM/bin" "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin"; do
+            if [[ -x "$dir/clang.exe" && -x "$dir/lld-link.exe" ]]; then
+              echo "$dir" >> "$GITHUB_PATH"
+              echo "CC=$(cygpath -w "$dir/clang.exe")" >> "$GITHUB_ENV"
+              "$dir/clang.exe" --version
+              exit 0
+            fi
+          done
+          choco install llvm -y --no-progress
+          echo "/c/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+          echo "CC=C:\\Program Files\\LLVM\\bin\\clang.exe" >> "$GITHUB_ENV"
+
+      - name: Install Blood 0.0.25 toolchain (Windows x64)
+        shell: bash
+        run: |
+          bash blurb-blood/scripts/install-toolchain.sh
+          bash blurb-blood/scripts/bootstrap.sh
+
+      - name: Build Blurb.exe (Release)
+        shell: bash
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          cd blurb-blood
+          BLOOD=".toolchain/live-427981f4d/bin/blood.exe"
+          DB=".blood/store"
+          "$BLOOD" --db "$DB" load .
+          "$BLOOD" --db "$DB" check
+          "$BLOOD" --db "$DB" test
+          mkdir -p dist/win-stage ../release-out
+          "$BLOOD" --db "$DB" build --release cmd/blurb -o dist/win-stage/Blurb.exe
+          "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${VER}-windows-x64.zip" -C dist/win-stage Blurb.exe
+          ls -lh ../release-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blurb-windows-x64
+          path: release-out/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" artifacts/* \
+            --title "Blurb ${GITHUB_REF_NAME}" \
+            --notes "Blurb ${GITHUB_REF_NAME} — Native Blood release for macOS (arm64) and Windows (x64)." \
+            --latest

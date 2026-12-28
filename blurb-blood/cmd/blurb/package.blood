@@ -1,0 +1,15 @@
+/// `blurb_cmd`: thin binary root for Blurb Blood.
+Package {
+    name: "blurb_cmd"
+    entry: "blurb_cmd.main"
+    caps: [.Fs, .Clock, .Env, .Stdio, .Process]
+    deps: [
+        Dep { name: "blurb", caps: [.Fs, .Clock, .Env, .Stdio, .Process], allow_ffi: true }
+        Dep { name: "blurb_host", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+    ]
+    batches: [
+        Batch { name: "blurb_cmd", include: ["cmd/blurb/*.blood"] }
+    ]
+}

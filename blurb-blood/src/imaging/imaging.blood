@@ -1,0 +1,195 @@
+namespace blurb
+
+// Pure-Blood annotation & irreversible privacy-pixelation blur baker over `pkg/image`.
+// Supports Arrow, Box (Rect), Highlight, and block-pixelated privacy Blur directly on RGBA pixels,
+// then encodes back to PNG via `image.png_encode`.
+
+priv fn clamp_u32(v: i64, lo: i64, hi: i64) -> u32 {
+    if v < lo { lo.to_u32() } else if v > hi { hi.to_u32() } else { v.to_u32() }
+}
+
+priv fn blend_pixel(mut px: Vec<u8>, w: u32, h: u32, x: i64, y: i64, r: u8, g: u8, b: u8, a: u8) {
+    if x < 0 || y < 0 || x >= w.to_i64() || y >= h.to_i64() {
+        return
+    }
+    let idx = (y.to_u64() * w.to_u64() + x.to_u64()) * 4
+    if idx + 3 >= px.len() {
+        return
+    }
+    let sa = a.to_u32()
+    let ia = 255u32 - sa
+    px[idx] = ((r.to_u32() * sa + px[idx].to_u32() * ia) / 255u32).to_u8()
+    px[idx + 1] = ((g.to_u32() * sa + px[idx + 1].to_u32() * ia) / 255u32).to_u8()
+    px[idx + 2] = ((b.to_u32() * sa + px[idx + 2].to_u32() * ia) / 255u32).to_u8()
+    px[idx + 3] = 255u8
+}
+
+priv fn fill_rect_rgba(mut px: Vec<u8>, w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, r: u8, g: u8, b: u8, a: u8) {
+    let lx = if x0 < x1 { x0 } else { x1 }
+    let rx = if x0 < x1 { x1 } else { x0 }
+    let ty = if y0 < y1 { y0 } else { y1 }
+    let by = if y0 < y1 { y1 } else { y0 }
+    for y in ty..by {
+        for x in lx..rx {
+            blend_pixel(mut px, w, h, x.to_i64(), y.to_i64(), r, g, b, a)
+        }
+    }
+}
+
+priv fn stroke_rect_rgba(mut px: Vec<u8>, w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, thick: u32, r: u8, g: u8, b: u8, a: u8) {
+    let lx = if x0 < x1 { x0 } else { x1 }
+    let rx = if x0 < x1 { x1 } else { x0 }
+    let ty = if y0 < y1 { y0 } else { y1 }
+    let by = if y0 < y1 { y1 } else { y0 }
+    let t = if thick > 0 { thick } else { 2 }
+    fill_rect_rgba(mut px, w, h, lx, ty, rx, if ty + t < by { ty + t } else { by }, r, g, b, a)
+    fill_rect_rgba(mut px, w, h, lx, if by > t { by - t } else { ty }, rx, by, r, g, b, a)
+    fill_rect_rgba(mut px, w, h, lx, ty, if lx + t < rx { lx + t } else { rx }, by, r, g, b, a)
+    fill_rect_rgba(mut px, w, h, if rx > t { rx - t } else { lx }, ty, rx, by, r, g, b, a)
+}
+
+priv fn draw_disc_rgba(mut px: Vec<u8>, w: u32, h: u32, cx: i64, cy: i64, rad: i64, r: u8, g: u8, b: u8, a: u8) {
+    let r2 = rad * rad
+    let dy = -rad
+    while dy <= rad {
+        let dx = -rad
+        while dx <= rad {
+            if dx * dx + dy * dy <= r2 {
+                blend_pixel(mut px, w, h, cx + dx, cy + dy, r, g, b, a)
+            }
+            dx += 1
+        }
+        dy += 1
+    }
+}
+
+priv fn draw_line_rgba(mut px: Vec<u8>, w: u32, h: u32, x0: f32, y0: f32, x1: f32, y1: f32, rad: i64, r: u8, g: u8, b: u8, a: u8) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let adx = if dx < 0.0 { -dx } else { dx }
+    let ady = if dy < 0.0 { -dy } else { dy }
+    let steps_f = if adx > ady { adx } else { ady }
+    let steps = if steps_f < 1.0 { 1u64 } else { steps_f.to_u64() }
+    for i in 0..(steps + 1) {
+        let t = i.to_f32() / steps.to_f32()
+        let x = (x0 + dx * t).to_i64()
+        let y = (y0 + dy * t).to_i64()
+        draw_disc_rgba(mut px, w, h, x, y, rad, r, g, b, a)
+    }
+}
+
+priv fn pixelate_rect_rgba(mut px: Vec<u8>, w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, block: u32) {
+    let lx = if x0 < x1 { x0 } else { x1 }
+    let rx = if x0 < x1 { x1 } else { x0 }
+    let ty = if y0 < y1 { y0 } else { y1 }
+    let by = if y0 < y1 { y1 } else { y0 }
+    let bs = if block > 2 { block } else { 14 }
+    let y = ty
+    while y < by {
+        let y_end = if y + bs < by { y + bs } else { by }
+        let x = lx
+        while x < rx {
+            let x_end = if x + bs < rx { x + bs } else { rx }
+            let sr: u64 = 0
+            let sg: u64 = 0
+            let sb: u64 = 0
+            let cnt: u64 = 0
+            for py in y..y_end {
+                for px_i in x..x_end {
+                    let idx = (py.to_u64() * w.to_u64() + px_i.to_u64()) * 4
+                    if idx + 3 < px.len() {
+                        sr += px[idx].to_u64()
+                        sg += px[idx + 1].to_u64()
+                        sb += px[idx + 2].to_u64()
+                        cnt += 1
+                    }
+                }
+            }
+            if cnt > 0 {
+                let ar = (sr / cnt).to_u8()
+                let ag = (sg / cnt).to_u8()
+                let ab = (sb / cnt).to_u8()
+                for py in y..y_end {
+                    for px_i in x..x_end {
+                        let idx = (py.to_u64() * w.to_u64() + px_i.to_u64()) * 4
+                        if idx + 3 < px.len() {
+                            px[idx] = ar
+                            px[idx + 1] = ag
+                            px[idx + 2] = ab
+                            px[idx + 3] = 255u8
+                        }
+                    }
+                }
+            }
+            x += bs
+        }
+        y += bs
+    }
+}
+
+/// Applies all annotations (Arrow, Box, Highlight, irreversible Privacy Pixelation Blur)
+/// to `src_png_path` and writes the baked PNG to `dst_png_path`.
+pub fn bake_annotations_png(src_png_path: str, dst_png_path: str, annotations: Vec<Annotation>) -> bool needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(src_png_path)? } catch { std.sys.IoError { .. } => return false }
+    let img = try { image.decode(raw, image.Caps {})? } catch { _ => return false }
+    if img.w == 0 || img.h == 0 {
+        return false
+    }
+    let w = img.w
+    let h = img.h
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    let px: Vec<u8> = Vec.with_capacity<u8>(img.pixels.len())
+    for i in 0..img.pixels.len() {
+        px.push(img.pixels[i])
+    }
+
+    let stroke_thick = if w > 900 { 4u32 } else { 3u32 }
+    let line_rad = if w > 900 { 3 } else { 2 }
+    let block_sz = if w > 1200 { 18u32 } else { 14u32 }
+
+    for ann in annotations {
+        let x0 = clamp_u32((ann.x0 * wf).to_i64(), 0, w.to_i64() - 1)
+        let y0 = clamp_u32((ann.y0 * hf).to_i64(), 0, h.to_i64() - 1)
+        let x1 = clamp_u32((ann.x1 * wf).to_i64(), 0, w.to_i64() - 1)
+        let y1 = clamp_u32((ann.y1 * hf).to_i64(), 0, h.to_i64() - 1)
+        match ann.kind {
+            .Blur => pixelate_rect_rgba(mut px, w, h, x0, y0, x1, y1, block_sz)
+            .Highlight => fill_rect_rgba(mut px, w, h, x0, y0, x1, y1, 250u8, 204u8, 21u8, 110u8)
+            .Rect => stroke_rect_rgba(mut px, w, h, x0, y0, x1, y1, stroke_thick, 239u8, 68u8, 68u8, 255u8)
+            .Arrow => {
+                let fx0 = ann.x0 * wf
+                let fy0 = ann.y0 * hf
+                let fx1 = ann.x1 * wf
+                let fy1 = ann.y1 * hf
+                draw_line_rgba(mut px, w, h, fx0, fy0, fx1, fy1, line_rad, 239u8, 68u8, 68u8, 255u8)
+                // Arrowhead wings
+                let dx = fx1 - fx0
+                let dy = fy1 - fy0
+                let len2 = dx * dx + dy * dy
+                if len2 > 4.0 {
+                    let len = std.f32.sqrt(len2)
+                    let ux = dx / len
+                    let uy = dy / len
+                    let head = if w > 900 { 18.0 } else { 14.0 }
+                    let wing = head * 0.55
+                    let bx = fx1 - ux * head
+                    let by = fy1 - uy * head
+                    let px_n = -uy * wing
+                    let py_n = ux * wing
+                    draw_line_rgba(mut px, w, h, fx1, fy1, bx + px_n, by + py_n, line_rad, 239u8, 68u8, 68u8, 255u8)
+                    draw_line_rgba(mut px, w, h, fx1, fy1, bx - px_n, by - py_n, line_rad, 239u8, 68u8, 68u8, 255u8)
+                }
+            }
+        }
+    }
+
+    let out_img = image.Image { w, h, pixels: move px }
+    let encoded = try { image.png_encode(out_img)? } catch { _ => return false }
+    try {
+        std.sys.Fs.write(dst_png_path, encoded)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}

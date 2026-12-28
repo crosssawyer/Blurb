@@ -1,0 +1,510 @@
+namespace blurb
+
+// Native two-column Sidebar Settings — 1-to-1 with Rune Blurb (`docs/screenshots/settings.png`).
+// Includes unified sidebar with icons, live Settings Search, Visual Monitor Position Cards,
+// Floating Stack controls, 4 Sound Packs with preview, live 120fps Finish Swatches,
+// live-polling macOS permissions, and one-click Copy MCP JSON.
+
+priv fn str_contains_ci(haystack: str, needle: str) -> bool {
+    let q = needle.trim()
+    if q.is_empty() { return true }
+    let hb = std.bytes.of_str(haystack)
+    let nb = std.bytes.of_str(q)
+    if nb.len() > hb.len() { return false }
+    let lim = hb.len() - nb.len() + 1
+    for i in 0..lim {
+        let ok = true
+        for j in 0..nb.len() {
+            let a = hb[i + j]
+            let b = nb[j]
+            let la = if a >= 65 && a <= 90 { a + 32 } else { a }
+            let lb = if b >= 65 && b <= 90 { b + 32 } else { b }
+            if la != lb { ok = false; break }
+        }
+        if ok { return true }
+    }
+    false
+}
+
+priv fn draw_sidebar_icon(tab: SettingsTab, key: str, ink: ui.Color, mut v: ui.View<Msg>) {
+    match tab {
+        .General => icon_sliders(mut v, key, 14.0, ink)
+        .Appearance => icon_appearance(mut v, key, 14.0, ink)
+        .Storage => icon_folder(mut v, key, 14.0, ink)
+        .Shortcuts => icon_keyboard(mut v, key, 14.0, ink)
+        .Integrations => icon_terminal(mut v, key, 14.0, ink)
+        .Experimental => icon_flask(mut v, key, 14.0, ink)
+    }
+}
+
+priv fn draw_sidebar_nav_item(tab: SettingsTab, active: bool, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let row_st = v.style(ui.Style {
+        bg: if active { .Some(p.surface) } else { .Some(ui.Color.clear()) }
+        hover_bg: if active { .None } else { .Some(p.surface_hover) }
+        border: if active { .Some(p.border_strong) } else { .None }
+        border_w: if active { 1.0 } else { 0.0 }
+        radius: 7.0
+        corners: .Squircle
+        pad: ui.Insets.xy(11.0, 0.0)
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(if active { p.text } else { p.text_secondary })
+        font: if active { ty.body_medium } else { ty.label }
+        text_trim: .Cap
+    })
+    let ic_col = if active { p.accent } else { p.text_muted }
+    v.row("nav-${tab.label()}", ui.Box { style: row_st, w: .Fill, h: .Fixed { pt: 34.0 }, gap: 10.0, align: .Center }) { mut v =>
+        v.on_click(Msg.SelectSettingsTab { tab })
+        draw_sidebar_icon(tab, "nav-ic-${tab.label()}", ic_col, mut v)
+        v.text("nav-t-${tab.label()}", tab.label(), txt_st)
+    }
+}
+
+// Visual mini-monitor preview card for Bottom / Top / Notch (exact match to docs/screenshots/settings.png)
+priv fn draw_pos_card(
+    key: str,
+    pos: HudPosition,
+    active: bool,
+    p: Palette,
+    ty: TypeScale,
+    mut v: ui.View<Msg>,
+) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.panel_bot)
+        gradient: .Some(ui.Gradient { from: p.panel_top, to: p.panel_bot, vertical: true, rim_alpha: 0.12 })
+        border: .Some(if active { p.accent } else { p.border_strong })
+        border_w: if active { 1.5 } else { 1.0 }
+        radius: 9.0
+        corners: .Squircle
+        pad: ui.Insets.all(8.0)
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let scr_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 6.0
+        corners: .Squircle
+        clip_children: true
+    })
+    let pill_st = v.style(ui.Style {
+        bg: .Some(if pos == .Notch { ui.Color.from_rgb(0x000000, 1.0) } else { ui.Color.from_rgb(0x1C1D22, 1.0) })
+        border: .Some(ui.Color.from_rgb(0xFFFFFF, if pos == .Notch { 0.08 } else { 0.18 }))
+        border_w: 1.0
+        radii: if pos == .Notch {
+            .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 6.0, bl: 6.0 })
+        } else {
+            .None
+        }
+        radius: if pos == .Notch { 0.0 } else { 5.0 }
+    })
+    let accent_dot = v.style(ui.Style { bg: .Some(p.accent), radius: 2.5 })
+    let muted_dot = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xFFFFFF, 0.22)), radius: 2.5 })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(if active { p.text } else { p.text_secondary })
+        font: if active { ty.body_medium } else { ty.label }
+        text_trim: .Cap
+    })
+    let v_align = match pos {
+        .Bottom => ui.Align.End
+        .Top => ui.Align.Start
+        .Notch => ui.Align.Start
+    }
+    let scr_pad = match pos {
+        .Bottom => ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 7.0 }
+        .Top => ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 0.0 }
+        .Notch => ui.Insets.all(0.0)
+    }
+
+    v.col(key, ui.Box { style: card_st, w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(Msg.SetHudPosition { index: pos.index() })
+        v.row("$key-scr", ui.Box { style: scr_st, w: .Fill, h: .Fixed { pt: 64.0 }, pad: scr_pad, align: v_align, justify: .Center }) { mut v =>
+            v.row("$key-pill", ui.Box { style: pill_st, w: .Fixed { pt: 62.0 }, h: .Fixed { pt: if pos == .Notch { 22.0 } else { 17.0 } }, pad: ui.Insets.xy(6.0, 0.0), gap: 5.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.rect("$key-d1", ui.Box { style: muted_dot, w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 8.0 } })
+                v.row("$key-d23", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    v.rect("$key-d2", ui.Box { style: accent_dot, w: .Fixed { pt: 11.0 }, h: .Fixed { pt: 6.0 } })
+                    v.rect("$key-d3", ui.Box { style: muted_dot, w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 6.0 } })
+                }
+            }
+        }
+        v.text("$key-l", pos.label(), lbl_st)
+    }
+}
+
+priv fn draw_finish_swatch(
+    key: str,
+    finish: HudFinish,
+    active: bool,
+    p: Palette,
+    ty: TypeScale,
+    mut v: ui.View<Msg>,
+) {
+    let box_st = v.style(ui.Style {
+        bg: .Some(if active { p.panel_top } else { p.well })
+        border: .Some(if active { p.accent } else { p.border_strong })
+        border_w: if active { 1.5 } else { 1.0 }
+        radius: 9.0
+        corners: .Squircle
+        pad: ui.Insets.all(8.0)
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let lbl_st = v.style(ui.Style { color: .Some(if active { p.text } else { p.text_secondary }), font: ty.small, text_trim: .Cap })
+    let prev_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x000000, 1.0))
+        border: .Some(ui.Color.from_rgb(0xFFFFFF, 0.12))
+        border_w: 1.0
+        radius: 8.0
+        corners: .Squircle
+        clip_children: true
+    })
+
+    v.col(key, ui.Box { style: box_st, w: .Fill, gap: 7.0, align: .Center }) { mut v =>
+        v.on_click(Msg.SetHudFinish { finish })
+        v.stack("$key-sw", ui.Box { style: prev_st, w: .Fixed { pt: 224.0 }, h: .Fixed { pt: 46.0 } }) { mut v =>
+            draw_finish_fx(mut v, "$key-fx", finish, ui.Size { w: 224.0, h: 46.0 })
+        }
+        v.text("$key-l", finish.label(), lbl_st)
+    }
+}
+
+pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let hdr_bg = v.style(ui.Style { bg: .Some(p.header_bg) })
+    let title_st = v.style(ui.Style { color: .Some(p.text), font: ty.title, text_trim: .Cap })
+    let sec_lbl = v.style(ui.Style { color: .Some(p.text_secondary), font: ty.body_medium, text_trim: .Cap })
+    let sub_st = v.style(ui.Style { color: .Some(p.text_muted), font: ty.mono, text_trim: .Cap })
+    let query = s.settings_search.trim()
+    let searching = !query.is_empty()
+    let card_st = v.style(ui.Style { animate: true, transition: .Curve(SPRING_SNAPPY), ..style_card(p) })
+    let tac_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_tactile_btn(p, ty.label) })
+    let pri_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_primary_btn(p, ty.label) })
+    let search_box = v.style(ui.Style {
+        bg: .Some(if searching { p.panel_top } else { p.well })
+        border: .Some(if searching { p.accent } else { p.border_strong })
+        border_w: 1.0
+        radius: 8.0
+        corners: .Squircle
+        pad: ui.Insets.xy(9.0, 0.0)
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let search_in = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(4.0, 6.0), color: .Some(p.text), font: ty.small })
+    let sb_st = v.style(ui.Style { bg: .Some(p.header_bg) })
+    let vsep_st = v.style(ui.Style { bg: .Some(p.divider) })
+    let back_lbl = v.style(ui.Style { color: .Some(p.text_secondary), font: ty.label, text_trim: .Cap })
+
+    v.row("set-root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Left Unified Sidebar (200pt)
+        v.col("set-sb", ui.Box { style: sb_st, w: .Fixed { pt: 200.0 }, h: .Fill }) { mut v =>
+            // Sidebar titlebar strip (aligned right of traffic lights)
+            v.row("set-sb-hdr", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 14.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .End }) { mut v =>
+                v.text("set-sb-t", "Settings", title_st)
+            }
+            header_divider(theme, p, "set-sb-div", mut v)
+
+            v.col("set-sb-body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0), gap: 6.0 }) { mut v =>
+                v.row("set-srch-b", ui.Box { style: search_box, w: .Fill, h: .Fixed { pt: 31.0 }, gap: 5.0, align: .Center }) { mut v =>
+                    icon_search(mut v, "set-srch-ic", 12.0, if searching { p.accent } else { p.text_muted })
+                    v.field("set-search", "Search…", s.settings_search, ui.FieldSpec { style: search_in, w: .Fill }, { move next => Msg.SettingsSearchChange { value: move next } })
+                    if searching {
+                        draw_ghost_btn("set-srch-x", p, Msg.ClearSettingsSearch, mut v) { mut v =>
+                            icon_close(mut v, "set-srch-xi", 9.0, p.text_muted)
+                        }
+                    }
+                }
+                v.rect("set-sb-sp1", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 } })
+                draw_sidebar_nav_item(.General, !searching && s.settings_tab == .General, p, ty, mut v)
+                draw_sidebar_nav_item(.Appearance, !searching && s.settings_tab == .Appearance, p, ty, mut v)
+                draw_sidebar_nav_item(.Storage, !searching && s.settings_tab == .Storage, p, ty, mut v)
+                draw_sidebar_nav_item(.Shortcuts, !searching && s.settings_tab == .Shortcuts, p, ty, mut v)
+                draw_sidebar_nav_item(.Integrations, !searching && s.settings_tab == .Integrations, p, ty, mut v)
+                draw_sidebar_nav_item(.Experimental, !searching && s.settings_tab == .Experimental, p, ty, mut v)
+                v.space()
+                h_seam(p, "set-sb-botd", mut v)
+                draw_ghost_btn("set-back", p, Msg.GoPage { page: .Inbox }, mut v) { mut v =>
+                    icon_arrow_left(mut v, "set-back-ic", 12.0, p.text_secondary)
+                    v.text("set-back-t", "Back to Blurb", back_lbl)
+                }
+                v.row("set-ver-r", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 2.0) }) { mut v =>
+                    v.text("set-ver", "Blurb $APP_VERSION", sub_st)
+                }
+            }
+        }
+
+        v.rect("set-vsep", ui.Box { style: vsep_st, w: .Fixed { pt: 1.0 }, h: .Fill })
+
+        // Right Content Pane
+        v.col("set-main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("set-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(22.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+                let h_title = if searching { "Search: $query" } else { s.settings_tab.label() }
+                let h_sub = if searching { "Matching settings across all tabs" } else { s.settings_tab.subtitle() }
+                v.text("set-ht", h_title, title_st)
+                if searching {
+                    v.button_styled("set-clr-q", "Clear", tac_btn, Msg.ClearSettingsSearch)
+                } else {
+                    v.text("set-hs", h_sub, sub_st)
+                }
+            }
+            header_divider(theme, p, "set-hdiv", mut v)
+
+            v.scroll("set-scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0), gap: 16.0 }) { mut v =>
+                let show_gen = searching || s.settings_tab == .General
+                let show_app = searching || s.settings_tab == .Appearance
+                let show_sto = searching || s.settings_tab == .Storage
+                let show_key = searching || s.settings_tab == .Shortcuts
+                let show_int = searching || s.settings_tab == .Integrations
+                let show_exp = searching || s.settings_tab == .Experimental
+
+                if show_gen {
+                    // Visual Preview Position section (exact match to docs/screenshots/settings.png!)
+                    if s.store.capture_ui_style == .Hud && str_contains_ci("Preview position Bottom Top Notch", query) {
+                        v.col("sg-pos-sec", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                            v.row("sg-pos-hdr", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween }) { mut v =>
+                                v.text("sg-pos-t", "Preview position", sec_lbl)
+                                draw_ghost_btn("sg-prev-btn", p, Msg.ShowFloatingHud, mut v) { mut v =>
+                                    icon_play(mut v, "sg-prev-ic", 9.0, p.accent)
+                                    v.text("sg-prev-t", "Preview", back_lbl)
+                                }
+                            }
+                            v.row("sg-pos-cards", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                                draw_pos_card("pos-bot", .Bottom, s.store.hud_position == .Bottom, p, ty, mut v)
+                                draw_pos_card("pos-top", .Top, s.store.hud_position == .Top, p, ty, mut v)
+                                draw_pos_card("pos-not", .Notch, s.store.hud_position == .Notch, p, ty, mut v)
+                            }
+                        }
+                    }
+
+                    v.col("sg-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("Post-capture UI Classic HUD Floating Stack", query) {
+                            draw_setting_row("sg-cui", "Post-capture UI", "Floating preview square (default) or Classic HUD capsule", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-cui-t", p, mut v) { mut v =>
+                                    draw_seg_item("cui", "cui-1", "Floating Stack", s.store.capture_ui_style == .FloatingStack, 9.0, p, ty, Msg.SetCaptureUiStyle { index: 1 }, mut v)
+                                    draw_seg_item("cui", "cui-0", "Classic HUD", s.store.capture_ui_style == .Hud, 9.0, p, ty, Msg.SetCaptureUiStyle { index: 0 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sg-d1", mut v)
+                        }
+                        if s.store.capture_ui_style == .Hud && str_contains_ci("Post-capture style density Standard Compact", query) {
+                            draw_setting_row("sg-den", "Post-capture style", "Full card or condensed single-line pill", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-den-t", p, mut v) { mut v =>
+                                    draw_seg_item("hden", "hd-0", "Standard", s.store.hud_density == .Standard, 10.0, p, ty, Msg.SetHudDensity { index: 0 }, mut v)
+                                    draw_seg_item("hden", "hd-1", "Compact", s.store.hud_density == .Compact, 10.0, p, ty, Msg.SetHudDensity { index: 1 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sg-d2", mut v)
+                        }
+                        if str_contains_ci("Auto-hide delay 3s 5s 10s Stay", query) {
+                            draw_setting_row("sg-ah", "Auto-hide delay", "Pauses while hovering; hides after timeout", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-ah-t", p, mut v) { mut v =>
+                                    draw_seg_item("ah", "ah-3", "3s", s.store.auto_hide_secs == 3, 8.0, p, ty, Msg.SetAutoHide { secs: 3 }, mut v)
+                                    draw_seg_item("ah", "ah-5", "5s", s.store.auto_hide_secs == 5, 8.0, p, ty, Msg.SetAutoHide { secs: 5 }, mut v)
+                                    draw_seg_item("ah", "ah-10", "10s", s.store.auto_hide_secs == 10, 8.0, p, ty, Msg.SetAutoHide { secs: 10 }, mut v)
+                                    draw_seg_item("ah", "ah-0", "Stay", s.store.auto_hide_secs == 0, 8.0, p, ty, Msg.SetAutoHide { secs: 0 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sg-d3", mut v)
+                        }
+                        if s.store.capture_ui_style == .FloatingStack && str_contains_ci("Floating Stack Dock corner notch preview", query) {
+                            draw_setting_row("sg-dock", "Floating Stack Dock", "Magnetic screen corner or Top Middle", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-dk-t", p, mut v) { mut v =>
+                                    draw_seg_item("pdk", "pk-0", "TL", s.store.pin_dock == .TopLeft, 7.0, p, ty, Msg.SetPinDock { index: 0 }, mut v)
+                                    draw_seg_item("pdk", "pk-1", "Mid", s.store.pin_dock == .BelowNotch, 7.0, p, ty, Msg.SetPinDock { index: 1 }, mut v)
+                                    draw_seg_item("pdk", "pk-2", "TR", s.store.pin_dock == .TopRight, 7.0, p, ty, Msg.SetPinDock { index: 2 }, mut v)
+                                    draw_seg_item("pdk", "pk-3", "BL", s.store.pin_dock == .BottomLeft, 7.0, p, ty, Msg.SetPinDock { index: 3 }, mut v)
+                                    draw_seg_item("pdk", "pk-4", "BR", s.store.pin_dock == .BottomRight, 7.0, p, ty, Msg.SetPinDock { index: 4 }, mut v)
+                                }
+                                draw_ghost_btn("sg-dk-prev", p, Msg.ShowFloatingHud, mut v) { mut v =>
+                                    icon_play(mut v, "sg-dk-pi", 9.0, p.accent)
+                                    v.text("sg-dk-pt", "Preview", back_lbl)
+                                }
+                            }
+                            h_seam(p, "sg-d3b", mut v)
+                        }
+                        if s.store.capture_ui_style == .FloatingStack && str_contains_ci("Floating Stack Style Clean Framed", query) {
+                            draw_setting_row("sg-pst", "Stack style", "Clean hover-only preview or Framed header", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-pst-t", p, mut v) { mut v =>
+                                    draw_seg_item("pst", "ps-0", "Clean", s.store.pin_style == .Clean, 9.0, p, ty, Msg.SetPinStyle { index: 0 }, mut v)
+                                    draw_seg_item("pst", "ps-1", "Framed", s.store.pin_style == .Framed, 9.0, p, ty, Msg.SetPinStyle { index: 1 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sg-d3c", mut v)
+                        }
+                        if str_contains_ci("Copy automatically clipboard", query) {
+                            draw_setting_row("sg-ac", "Copy automatically", "Place captured regions straight onto clipboard", p, ty, mut v) { mut v =>
+                                draw_on_off_btn("sg-ac-b", s.store.auto_copy, p, ty, Msg.ToggleAutoCopy, mut v)
+                            }
+                            h_seam(p, "sg-d4", mut v)
+                        }
+                        if str_contains_ci("Trackpad haptics Force Touch", query) {
+                            draw_setting_row("sg-hap", "Trackpad haptics", "Force Touch detents on notch pop-off, capture & ticks", p, ty, mut v) { mut v =>
+                                draw_on_off_btn("sg-hap-b", s.store.haptics_enabled, p, ty, Msg.ToggleHaptics, mut v)
+                            }
+                            h_seam(p, "sg-d5", mut v)
+                        }
+                        if str_contains_ci("Sound pack Classic Thock Creamy Glass", query) {
+                            draw_setting_row("sg-sndp", "Sound pack", "4 procedural 48 kHz mechanical acoustics", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-sp-t", p, mut v) { mut v =>
+                                    draw_seg_item("sp", "sp-0", "Classic", s.store.sound_profile == .Classic, 7.0, p, ty, Msg.SetSoundProfile { index: 0 }, mut v)
+                                    draw_seg_item("sp", "sp-1", "Thock", s.store.sound_profile == .Thock, 7.0, p, ty, Msg.SetSoundProfile { index: 1 }, mut v)
+                                    draw_seg_item("sp", "sp-2", "Creamy", s.store.sound_profile == .Creamy, 7.0, p, ty, Msg.SetSoundProfile { index: 2 }, mut v)
+                                    draw_seg_item("sp", "sp-3", "Glass", s.store.sound_profile == .Glass, 7.0, p, ty, Msg.SetSoundProfile { index: 3 }, mut v)
+                                }
+                                draw_ghost_btn("sg-sp-play", p, Msg.PreviewSound, mut v) { mut v =>
+                                    icon_play(mut v, "sg-sp-pi", 9.0, p.accent)
+                                }
+                            }
+                            h_seam(p, "sg-d6", mut v)
+                        }
+                        if str_contains_ci("Sound effects volume", query) {
+                            draw_setting_row("sg-vol", "Sound effects", "Shutter, pop-off, and magnetic latch acoustics", p, ty, mut v) { mut v =>
+                                draw_seg_track("sg-vol-t", p, mut v) { mut v =>
+                                    draw_seg_item("sv", "sv-0", "Off", !s.store.sound_enabled || s.store.sound_volume == 0, 7.0, p, ty, Msg.SetSoundVolume { vol: 0u8 }, mut v)
+                                    draw_seg_item("sv", "sv-25", "25%", s.store.sound_enabled && s.store.sound_volume == 25, 7.0, p, ty, Msg.SetSoundVolume { vol: 25u8 }, mut v)
+                                    draw_seg_item("sv", "sv-50", "50%", s.store.sound_enabled && s.store.sound_volume == 50, 7.0, p, ty, Msg.SetSoundVolume { vol: 50u8 }, mut v)
+                                    draw_seg_item("sv", "sv-75", "75%", s.store.sound_enabled && s.store.sound_volume == 75, 7.0, p, ty, Msg.SetSoundVolume { vol: 75u8 }, mut v)
+                                    draw_seg_item("sv", "sv-100", "100%", s.store.sound_enabled && s.store.sound_volume == 100, 7.0, p, ty, Msg.SetSoundVolume { vol: 100u8 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sg-d7", mut v)
+                        }
+                        if str_contains_ci("Show in Dock menu bar", query) {
+                            draw_setting_row("sg-dockvis", "Show in Dock", "Keep Blurb in macOS Dock & ⌘Tab switcher", p, ty, mut v) { mut v =>
+                                draw_on_off_btn("sg-dv-b", s.store.show_in_dock, p, ty, Msg.ToggleShowInDock, mut v)
+                            }
+                        }
+                    }
+                }
+
+                if show_app {
+                    v.col("sa-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("Surface theme Obsidian Porcelain Charcoal Stone Matte Clay Liquid Glass", query) {
+                            draw_setting_row("sa-thm", "Surface theme", "Obsidian Garnet, Porcelain Liquid Glass, or classic aluminum", p, ty, mut v) { mut v =>
+                                draw_seg_track("sa-thm-t", p, mut v) { mut v =>
+                                    draw_seg_item("thm", "th-3", "Obsidian", theme == .Obsidian, 7.0, p, ty, Msg.SetTheme { preset: .Obsidian }, mut v)
+                                    draw_seg_item("thm", "th-4", "Porcelain", theme == .Porcelain, 7.0, p, ty, Msg.SetTheme { preset: .Porcelain }, mut v)
+                                    draw_seg_item("thm", "th-0", "Charcoal", theme == .Charcoal, 7.0, p, ty, Msg.SetTheme { preset: .Charcoal }, mut v)
+                                    draw_seg_item("thm", "th-1", "Stone", theme == .Stone, 7.0, p, ty, Msg.SetTheme { preset: .Stone }, mut v)
+                                    draw_seg_item("thm", "th-2", "Clay", theme == .MatteClay, 7.0, p, ty, Msg.SetTheme { preset: .MatteClay }, mut v)
+                                }
+                            }
+                            h_seam(p, "sa-d1", mut v)
+                        }
+                        if str_contains_ci("Typography font Geist SF Mono", query) {
+                            draw_setting_row("sa-fnt", "Typography", "Interface and metadata font pairing", p, ty, mut v) { mut v =>
+                                draw_seg_track("sa-fnt-t", p, mut v) { mut v =>
+                                    draw_seg_item("fnt", "fn-0", "Geist+SF", s.store.font == .GeistSf, 7.0, p, ty, Msg.SetFont { index: 0 }, mut v)
+                                    draw_seg_item("fnt", "fn-1", "SF Mono", s.store.font == .SfMono, 7.0, p, ty, Msg.SetFont { index: 1 }, mut v)
+                                    draw_seg_item("fnt", "fn-2", "Geist", s.store.font == .Geist, 7.0, p, ty, Msg.SetFont { index: 2 }, mut v)
+                                    draw_seg_item("fnt", "fn-3", "Geist Mono", s.store.font == .GeistMono, 7.0, p, ty, Msg.SetFont { index: 3 }, mut v)
+                                }
+                            }
+                            h_seam(p, "sa-d2", mut v)
+                        }
+                        if str_contains_ci("HUD Finish Clean Liquid Glass Prism Titanium Afterburner Metallic Caustic shader", query) {
+                            v.col("sa-fin", ui.Box { w: .Fill, pad: ui.Insets.all(16.0), gap: 10.0 }) { mut v =>
+                                v.text("sa-fin-t", "Live 120fps HUD Surface Finish", sec_lbl)
+                                v.row("sa-fin-r1", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                                    draw_finish_swatch("sw-clean", .Clean, s.store.hud_finish == .Clean, p, ty, mut v)
+                                    draw_finish_swatch("sw-prism", .LiquidGlassPrism, s.store.hud_finish == .LiquidGlassPrism, p, ty, mut v)
+                                }
+                                v.row("sa-fin-r2", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                                    draw_finish_swatch("sw-aft", .TitaniumAfterburner, s.store.hud_finish == .TitaniumAfterburner, p, ty, mut v)
+                                    draw_finish_swatch("sw-cau", .MetallicCaustic, s.store.hud_finish == .MetallicCaustic, p, ty, mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if show_sto {
+                    v.col("ss-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("Storage folder Finder local data", query) {
+                            draw_setting_row("ss-dir", "Data folder", s.data_folder_label, p, ty, mut v) { mut v =>
+                                v.button_styled("ss-open", "Open in Finder", tac_btn, Msg.OpenDataFolder)
+                            }
+                            h_seam(p, "ss-d1", mut v)
+                        }
+                        if str_contains_ci("Retention cleanup auto delete days", query) {
+                            draw_setting_row("ss-ret", "Auto-cleanup", "Remove captures older than selected window", p, ty, mut v) { mut v =>
+                                draw_seg_track("ss-ret-t", p, mut v) { mut v =>
+                                    draw_seg_item("ret", "rt-7", "7d", s.store.retention_days == 7, 8.0, p, ty, Msg.SetRetention { days: 7 }, mut v)
+                                    draw_seg_item("ret", "rt-30", "30d", s.store.retention_days == 30, 8.0, p, ty, Msg.SetRetention { days: 30 }, mut v)
+                                    draw_seg_item("ret", "rt-90", "90d", s.store.retention_days == 90, 8.0, p, ty, Msg.SetRetention { days: 90 }, mut v)
+                                    draw_seg_item("ret", "rt-0", "Never", s.store.retention_days == 0, 8.0, p, ty, Msg.SetRetention { days: 0 }, mut v)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if show_key {
+                    v.col("sk-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("Shortcuts Capture Quick Note Inbox Annotate Pin rebind permissions", query) {
+                            draw_setting_row("sk-cap", "Capture screen region", "Click to rebind global region capture shortcut", p, ty, mut v) { mut v =>
+                                let is_rec = s.recording_bind == .Some(.Capture)
+                                v.button_styled("kc-cap", if is_rec { "Choose below…" } else { s.store.keybinds.display(.Capture) }, if is_rec { pri_btn } else { tac_btn }, Msg.StartRecordBind { slot: .Capture })
+                            }
+                            h_seam(p, "sk-d1", mut v)
+                            draw_setting_row("sk-note", "Quick note", "Click to rebind quick note shortcut", p, ty, mut v) { mut v =>
+                                let is_rec = s.recording_bind == .Some(.QuickNote)
+                                v.button_styled("kc-note", if is_rec { "Choose below…" } else { s.store.keybinds.display(.QuickNote) }, if is_rec { pri_btn } else { tac_btn }, Msg.StartRecordBind { slot: .QuickNote })
+                            }
+                            h_seam(p, "sk-d2", mut v)
+                            draw_setting_row("sk-inb", "Toggle inbox", "Click to rebind Inbox toggle shortcut", p, ty, mut v) { mut v =>
+                                let is_rec = s.recording_bind == .Some(.ToggleInbox)
+                                v.button_styled("kc-inb", if is_rec { "Choose below…" } else { s.store.keybinds.display(.ToggleInbox) }, if is_rec { pri_btn } else { tac_btn }, Msg.StartRecordBind { slot: .ToggleInbox })
+                            }
+                            if s.recording_bind is .Some(slot) {
+                                h_seam(p, "sk-drec", mut v)
+                                draw_setting_row("sk-rec", "Rebind ${slot.label()}", "Select a conflict-free macOS chord", p, ty, mut v) { mut v =>
+                                    v.button_styled("rec-1", "⌥⇧S", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+s" })
+                                    v.button_styled("rec-2", "⌥⇧N", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+n" })
+                                    v.button_styled("rec-3", "⌥⇧T", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+t" })
+                                    v.button_styled("rec-4", "⌥⇧4", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+4" })
+                                    v.button_styled("rec-x", "Cancel", tac_btn, Msg.CancelRecordBind)
+                                }
+                            }
+                            h_seam(p, "sk-d3", mut v)
+                            draw_setting_row("sk-rst", "Reset shortcuts", "Restore all global & post-capture shortcuts", p, ty, mut v) { mut v =>
+                                v.button_styled("sk-rst-b", "Reset Defaults", tac_btn, Msg.ResetKeybinds)
+                            }
+                            h_seam(p, "sk-d4", mut v)
+                            draw_setting_row("sk-priv-sr", "Screen Recording", if s.perm_screen_cap { "Granted — instant native reticle capture enabled" } else { "Required for instant ScreenCaptureKit captures" }, p, ty, mut v) { mut v =>
+                                v.button_styled("sk-sr", if s.perm_screen_cap { "✓ Granted" } else { "Allow Screen Recording" }, if s.perm_screen_cap { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE })
+                            }
+                            h_seam(p, "sk-d5", mut v)
+                            draw_setting_row("sk-priv-ax", "Accessibility (Optional)", if s.perm_ax { "Granted — global ⌥⇧S / ⌥⇧N / ⌥⇧T shortcuts active" } else { "Optional — global Carbon hotkeys already work without Accessibility" }, p, ty, mut v) { mut v =>
+                                v.button_styled("sk-ax", if s.perm_ax { "✓ Granted" } else { "Allow Accessibility" }, if s.perm_ax { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_ACCESSIBILITY })
+                            }
+                        }
+                    }
+                }
+
+                if show_int {
+                    v.col("si-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("MCP Integrations AI agent CLI json", query) {
+                            draw_setting_row("si-mcp", "Built-in MCP server", "Stdio JSON-RPC 2.0 (`blurb mcp`) for Antigravity, Claude & Cursor", p, ty, mut v) { mut v =>
+                                v.button_styled("si-cp", "Copy MCP JSON", pri_btn, Msg.CopyMcpConfig)
+                            }
+                        }
+                    }
+                }
+
+                if show_exp {
+                    v.col("se-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                        if str_contains_ci("Experimental Pin Notch Setup Wizard", query) {
+                            draw_setting_row("se-pin", "Pin captures (Experimental)", "Dock captures right beneath the MacBook notch", p, ty, mut v) { mut v =>
+                                draw_on_off_btn("se-pin-b", s.store.experimental_pin, p, ty, Msg.ToggleExperimentalPin, mut v)
+                            }
+                            h_seam(p, "se-d1", mut v)
+                            draw_setting_row("se-wiz", "First-run Setup Wizard", "Re-run the interactive 4-step placement & drag demo", p, ty, mut v) { mut v =>
+                                v.button_styled("se-wiz-b", "Launch Wizard", tac_btn, Msg.OpenOnboarding)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

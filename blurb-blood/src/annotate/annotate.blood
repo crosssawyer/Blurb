@@ -1,0 +1,220 @@
+namespace blurb
+
+// Interactive drag-to-draw Annotation & Privacy Blur Studio (`AppPage.Annotate`).
+// 1-to-1 with Rune Blurb (`docs/screenshots/annotate.png`): unified toolbar with centered
+// icon+label tool bar (`Arrow`, `Box`, `Blur`, `Highlight`), Undo/Clear right, centered canvas,
+// and bottom note + To-Do checkbox + Save & Copy bar.
+
+priv fn fill_rect_tri(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let p0 = ui.canvas.Pt.new(x, y)
+    let p1 = ui.canvas.Pt.new(x + w, y)
+    let p2 = ui.canvas.Pt.new(x + w, y + h)
+    let p3 = ui.canvas.Pt.new(x, y + h)
+    c.tri_solid(p0, p1, p2, ink, 0u32)
+    c.tri_solid(p0, p2, p3, ink, 0u32)
+}
+
+priv fn paint_ann(mut c: ui.canvas.Ctx, ann: Annotation, w: f32, h: f32, is_active: bool) {
+    let x0 = ann.x0 * w
+    let y0 = ann.y0 * h
+    let x1 = ann.x1 * w
+    let y1 = ann.y1 * h
+    let lx = if x0 < x1 { x0 } else { x1 }
+    let rx = if x0 < x1 { x1 } else { x0 }
+    let ty = if y0 < y1 { y0 } else { y1 }
+    let by = if y0 < y1 { y1 } else { y0 }
+    let rw = rx - lx
+    let rh = by - ty
+
+    match ann.kind {
+        .Blur => {
+            let cell: f32 = 18.0
+            let fy = ty
+            let row_i: u32 = 0u32
+            while fy < by {
+                let fx = lx
+                let col_i: u32 = 0u32
+                while fx < rx {
+                    let cw = if fx + cell < rx { cell } else { rx - fx }
+                    let ch = if fy + cell < by { cell } else { by - fy }
+                    let shade = if ((row_i + col_i) & 1u32) == 0u32 { 0x1E2026 } else { 0x2B2E38 }
+                    fill_rect_tri(mut c, fx, fy, cw, ch, ui.Color.from_rgb(shade, 0.84))
+                    fx += cell
+                    col_i += 1u32
+                }
+                fy += cell
+                row_i += 1u32
+            }
+            let rim = ui.Color.from_rgb(if is_active { 0xE87A38 } else { 0xFFFFFF }, if is_active { 0.92 } else { 0.45 })
+            let st = ui.canvas.StrokeStyle { width: if is_active { 1.6 } else { 1.0 }, ink: rim, caps: 1u32 }
+            c.line(ui.canvas.Pt.new(lx, ty), ui.canvas.Pt.new(rx, ty), st)
+            c.line(ui.canvas.Pt.new(rx, ty), ui.canvas.Pt.new(rx, by), st)
+            c.line(ui.canvas.Pt.new(rx, by), ui.canvas.Pt.new(lx, by), st)
+            c.line(ui.canvas.Pt.new(lx, by), ui.canvas.Pt.new(lx, ty), st)
+        }
+        .Highlight => {
+            fill_rect_tri(mut c, lx, ty, rw, rh, ui.Color.from_rgb(0xFACC15, 0.36))
+        }
+        .Rect => {
+            let st = ui.canvas.StrokeStyle { width: 2.5, ink: ui.Color.from_rgb(0xFFFFFF, 0.95), caps: 1u32 }
+            c.line(ui.canvas.Pt.new(lx, ty), ui.canvas.Pt.new(rx, ty), st)
+            c.line(ui.canvas.Pt.new(rx, ty), ui.canvas.Pt.new(rx, by), st)
+            c.line(ui.canvas.Pt.new(rx, by), ui.canvas.Pt.new(lx, by), st)
+            c.line(ui.canvas.Pt.new(lx, by), ui.canvas.Pt.new(lx, ty), st)
+        }
+        .Arrow => {
+            let st = ui.canvas.StrokeStyle { width: 2.8, ink: ui.Color.from_rgb(0xCE6A3E, 0.98), caps: 1u32 }
+            c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), st)
+            let dx = x1 - x0
+            let dy = y1 - y0
+            let len2 = dx * dx + dy * dy
+            if len2 > 16.0 {
+                let len = std.f32.sqrt(len2)
+                let ux = dx / len
+                let uy = dy / len
+                let head: f32 = 15.0
+                let wing: f32 = 8.5
+                let bx = x1 - ux * head
+                let by_p = y1 - uy * head
+                let px_n = -uy * wing
+                let py_n = ux * wing
+                c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(bx + px_n, by_p + py_n), st)
+                c.line(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(bx - px_n, by_p - py_n), st)
+            }
+        }
+    }
+}
+
+priv fn draw_tool_pill(tool: ToolKind, active: bool, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let pill_st = v.style(ui.Style {
+        bg: .Some(p.panel_bot)
+        gradient: .Some(ui.Gradient { from: p.panel_top, to: p.panel_bot, vertical: true, rim_alpha: 0.14 })
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 5.5
+        corners: .Squircle
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let hit_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: if active { .None } else { .Some(p.surface_hover) }
+        radius: 5.5
+        corners: .Squircle
+    })
+    let txt_st = v.style(ui.Style { color: .Some(if active { p.text } else { p.text_secondary }), font: ty.label, text_trim: .Cap })
+    let ic_col = if active { p.accent } else { p.text_muted }
+    let key = "at-${tool.as_str()}"
+
+    v.stack(key, ui.Box { style: hit_st, w: .Hug, h: .Fixed { pt: 27.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.AnnotateSetTool { tool })
+        if active {
+            v.rect("$key-p", ui.Box { style: pill_st, w: .Fill, h: .Fill })
+            v.shared("ann-tool")
+        }
+        v.row("$key-in", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(11.0, 0.0), gap: 6.0, align: .Center }) { mut v =>
+            match tool {
+                .Arrow => icon_arrow_tool(mut v, "$key-ic", 12.0, ic_col)
+                .Rect => icon_box_tool(mut v, "$key-ic", 12.0, ic_col)
+                .Blur => icon_blur_tool(mut v, "$key-ic", 12.0, ic_col)
+                .Highlight => icon_highlight_tool(mut v, "$key-ic", 12.0, ic_col)
+            }
+            v.text("$key-t", tool.label(), txt_st)
+        }
+    }
+}
+
+pub fn draw_annotate_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, Msg.AnnotateUndo)
+    v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, Msg.AnnotateSave)
+
+    let hdr_bg = v.style(ui.Style { bg: .Some(p.header_bg) })
+    let nav_lbl = v.style(ui.Style { color: .Some(p.text_secondary), font: ty.label, text_trim: .Cap })
+    let sub_st = v.style(ui.Style { color: .Some(p.text_muted), font: ty.meta, text_trim: .Cap })
+    let save_lbl = v.style(ui.Style { color: .Some(p.primary_text), font: ty.label, text_trim: .Cap })
+    let stage_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 10.0
+        corners: .Squircle
+        clip_children: true
+        shadow_blur: 18.0
+        shadow_dy: 6.0
+        shadow_alpha: 0.42
+    })
+    let well_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 7.0
+        corners: .Squircle
+        pad: ui.Insets.xy(11.0, 0.0)
+    })
+    let input_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(2.0, 8.0), color: .Some(p.text), font: ty.body })
+
+    // Unified Toolbar (← Back left, centered icon+label tools, Undo & Clear right)
+    v.row("ann-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+        draw_ghost_btn("ann-back", p, Msg.GoPage { page: .Inbox }, mut v) { mut v =>
+            icon_arrow_left(mut v, "ann-bi", 12.0, p.text_secondary)
+            v.text("ann-bt", "Back", nav_lbl)
+        }
+        draw_seg_track("ann-seg", p, mut v) { mut v =>
+            draw_tool_pill(.Arrow, s.annotate.tool == .Arrow, p, ty, mut v)
+            draw_tool_pill(.Rect, s.annotate.tool == .Rect, p, ty, mut v)
+            draw_tool_pill(.Blur, s.annotate.tool == .Blur, p, ty, mut v)
+            draw_tool_pill(.Highlight, s.annotate.tool == .Highlight, p, ty, mut v)
+        }
+        v.row("ann-hr", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            draw_ghost_btn("ann-undo", p, Msg.AnnotateUndo, mut v) { mut v =>
+                icon_undo(mut v, "ann-ui", 12.0, p.text_secondary)
+                v.text("ann-ut", "Undo", nav_lbl)
+            }
+            draw_ghost_btn("ann-clr", p, Msg.AnnotateClear, mut v) { mut v =>
+                icon_trash(mut v, "ann-ci", 12.0, p.text_secondary)
+                v.text("ann-ct", "Clear", nav_lbl)
+            }
+        }
+    }
+    header_divider(theme, p, "ann-div", mut v)
+
+    // Centered drag-to-draw canvas
+    v.col("ann-body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 36.0, right: 36.0, top: 24.0, bottom: 14.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.stack("ann-stage", ui.Box { style: stage_st, w: .Fixed { pt: 640.0 }, h: .Fixed { pt: 380.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.on_drag({ ev =>
+                .Some(Msg.AnnotateDrag { kind: ev.kind, x: ev.ratio_x(), y: ev.ratio_y() })
+            })
+            if s.annotate.item_id > 0 && has_uploaded_id(s.main_thumbs, s.annotate.item_id) {
+                v.image("ann-img", ui.Size { w: 640.0, h: 380.0 }, ui.ImageId { raw: item_thumb_slot(s.annotate.item_id).to_u32() })
+            } else {
+                v.text("ann-noimg", "Drag directly on image to draw ${s.annotate.tool.label()}", sub_st)
+            }
+            let anns = s.annotate.annotations.clone()
+            let active = s.annotate.active_drag
+            v.canvas("ann-ovl", ui.Size { w: 640.0, h: 380.0 }) { mut c, _t =>
+                for ann in anns {
+                    paint_ann(mut c, ann, 640.0, 380.0, false)
+                }
+                if active is .Some(cur) {
+                    paint_ann(mut c, cur, 640.0, 380.0, true)
+                }
+            }
+        }
+    }
+
+    // Bottom bar (Note input + orange To-Do checkbox + Save & Copy)
+    h_seam(p, "ann-fdiv", mut v)
+    v.row("ann-foot", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 56.0 }, pad: ui.Insets.xy(18.0, 0.0), gap: 12.0, align: .Center }) { mut v =>
+        v.row("ann-nbox", ui.Box { style: well_st, w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v =>
+            v.field("ann-note", "Add a note or #tags…", s.annotate.note_draft, ui.FieldSpec { style: input_st, w: .Fill }, { move next => Msg.AnnotateNoteChange { value: move next } })
+            v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.AnnotateSave)
+        }
+        v.row("ann-td-w", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+            draw_checkbox("ann-td-ck", s.annotate.add_to_todo, p, Msg.AnnotateToggleTodo, mut v)
+            v.text("ann-td-t", "To-Do", nav_lbl)
+        }
+        draw_primary_icon_btn("ann-save", p, Msg.AnnotateSave, mut v) { mut v =>
+            v.text("ann-sv-t", "Save & Copy", save_lbl)
+        }
+    }
+}

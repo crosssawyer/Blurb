@@ -1,0 +1,289 @@
+namespace blurb
+
+// Shared Blurb Tactile Hardware UI primitives (Cap-trim alignment, shared-element FLIP springs,
+// ghost icon actions, and tactile checkboxes matching Rune Blurb 1-to-1).
+
+pub fn h_seam(p: Palette, key: str, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.divider) })
+    v.rect(key, ui.Box { style: st, w: .Fill, h: .Fixed { pt: 1.0 } })
+}
+
+pub fn header_divider(theme: ThemePreset, p: Palette, key: str, mut v: ui.View<Msg>) {
+    let col = if theme == .MatteClay { ui.Color.from_rgb(0xFFFFFF, 0.18) } else { p.divider }
+    let st = v.style(ui.Style { bg: .Some(col) })
+    v.rect(key, ui.Box { style: st, w: .Fill, h: .Fixed { pt: 1.0 } })
+}
+
+pub fn draw_on_off_btn(key: str, on: bool, p: Palette, ty: TypeScale, move msg: Msg, mut v: ui.View<Msg>) {
+    let st = if on {
+        v.style(ui.Style {
+            bg: .Some(p.primary_bot)
+            hover_bg: .Some(p.primary_top)
+            gradient: .Some(ui.Gradient { from: p.primary_top, to: p.primary_bot, vertical: true, rim_alpha: 0.18 })
+            border: .Some(ui.Color.from_rgb(0xE89268, 0.28))
+            border_w: 1.0
+            radius: R_CTRL
+            corners: .Squircle
+            color: .Some(p.primary_text)
+            font: ty.label
+            text_align: .Some(.Center)
+            text_trim: .Cap
+            shadow_blur: 4.0
+            shadow_dy: 1.0
+            shadow_alpha: p.shadow_alpha
+            animate: true
+            transition: .Curve(SPRING_SNAPPY)
+        })
+    } else {
+        v.style(ui.Style {
+            bg: .Some(p.btn_bot)
+            hover_bg: .Some(p.surface_hover)
+            gradient: .Some(ui.Gradient { from: p.btn_top, to: p.btn_bot, vertical: true, rim_alpha: 0.14 })
+            border: .Some(p.border_strong)
+            border_w: 1.0
+            radius: R_CTRL
+            corners: .Squircle
+            color: .Some(p.text_secondary)
+            font: ty.label
+            text_align: .Some(.Center)
+            text_trim: .Cap
+            shadow_blur: 3.0
+            shadow_dy: 1.0
+            shadow_alpha: p.shadow_alpha * 0.5
+            animate: true
+            transition: .Curve(SPRING_SNAPPY)
+        })
+    }
+    let lbl = if on { "On" } else { "Off" }
+    v.button_box(key, lbl, .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, st, move msg)
+}
+
+// Shared-element sliding pill inside any segmented control (`v.shared(group_tag)` FLIP spring!).
+pub fn draw_seg_item(
+    group_tag: str,
+    key: str,
+    label: str,
+    active: bool,
+    px: f32,
+    p: Palette,
+    ty: TypeScale,
+    move msg: Msg,
+    mut v: ui.View<Msg>,
+) {
+    let pill_st = v.style(ui.Style {
+        bg: .Some(p.panel_bot)
+        gradient: .Some(ui.Gradient { from: p.panel_top, to: p.panel_bot, vertical: true, rim_alpha: 0.14 })
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 5.5
+        corners: .Squircle
+        shadow_blur: 3.0
+        shadow_dy: 1.0
+        shadow_alpha: p.shadow_alpha * 0.65
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let hit_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: if active { .None } else { .Some(p.surface_hover) }
+        radius: 5.5
+        corners: .Squircle
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(if active { p.text } else { p.text_secondary })
+        font: ty.label
+        text_trim: .Cap
+    })
+    v.stack(key, ui.Box { style: hit_st, w: .Hug, h: .Fixed { pt: 25.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        if active {
+            v.rect("$key-pill", ui.Box { style: pill_st, w: .Fill, h: .Fill })
+            v.shared(group_tag)
+        }
+        v.row("$key-in", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(px, 0.0), align: .Center, justify: .Center }) { mut v =>
+            v.text("$key-t", label, txt_st)
+        }
+    }
+}
+
+pub fn draw_seg_track(key: str, p: Palette, mut v: ui.View<Msg>, body: |mut ui.View<Msg>|) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 7.5
+        corners: .Squircle
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Hug, pad: ui.Insets.all(3.0), gap: 2.0, align: .Center }) { mut v =>
+        body(mut v)
+    }
+}
+
+pub fn draw_setting_row(
+    key: str,
+    title: str,
+    desc: str,
+    p: Palette,
+    ty: TypeScale,
+    mut v: ui.View<Msg>,
+    ctrl: |mut ui.View<Msg>|,
+) {
+    let title_st = v.style(ui.Style { color: .Some(p.text), font: ty.body_medium, text_trim: .Cap })
+    let desc_st = v.style(ui.Style { color: .Some(p.text_muted), font: ty.meta, text_trim: .Cap })
+    v.row(key, ui.Box { w: .Fill, pad: ui.Insets.xy(16.0, 13.0), gap: 16.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.col("$key-l", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.text("$key-t", title, title_st)
+            v.text("$key-d", desc, desc_st)
+        }
+        v.row("$key-r", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+            ctrl(mut v)
+        }
+    }
+}
+
+pub fn draw_checkbox(key: str, checked: bool, p: Palette, move msg: Msg, mut v: ui.View<Msg>) {
+    let st = if checked {
+        v.style(ui.Style {
+            bg: .Some(p.check_fill)
+            border: .Some(p.primary_top)
+            border_w: 1.0
+            radius: 5.0
+            corners: .Squircle
+            animate: true
+            transition: .Curve(SPRING_SNAPPY)
+        })
+    } else {
+        v.style(ui.Style {
+            bg: .Some(ui.Color.clear())
+            hover_bg: .Some(p.surface_hover)
+            border: .Some(p.border_strong)
+            border_w: 1.5
+            radius: 5.0
+            corners: .Squircle
+            animate: true
+            transition: .Curve(SPRING_SNAPPY)
+        })
+    }
+    v.row(key, ui.Box { style: st, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        if checked {
+            icon_check(mut v, "$key-ck", 11.0, p.check_ink)
+        }
+    }
+}
+
+pub fn draw_ghost_btn(key: str, p: Palette, move msg: Msg, mut v: ui.View<Msg>, body: |mut ui.View<Msg>|) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.surface_hover)
+        radius: 6.0
+        corners: .Squircle
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed { pt: 28.0 }, pad: ui.Insets.xy(8.0, 0.0), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        body(mut v)
+    }
+}
+
+pub fn draw_primary_icon_btn(key: str, p: Palette, move msg: Msg, mut v: ui.View<Msg>, body: |mut ui.View<Msg>|) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.primary_bot)
+        hover_bg: .Some(p.primary_top)
+        gradient: .Some(ui.Gradient { from: p.primary_top, to: p.primary_bot, vertical: true, rim_alpha: 0.18 })
+        border: .Some(ui.Color.from_rgb(0xE89268, 0.30))
+        border_w: 1.0
+        radius: 7.0
+        corners: .Squircle
+        shadow_blur: 6.0
+        shadow_dy: 2.0
+        shadow_alpha: p.shadow_alpha
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed { pt: 28.0 }, pad: ui.Insets.xy(11.0, 0.0), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        body(mut v)
+    }
+}
+
+pub fn draw_keycap(key: str, label: str, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let box_st = v.style(ui.Style {
+        bg: .Some(p.btn_bot)
+        gradient: .Some(ui.Gradient { from: p.btn_top, to: p.btn_bot, vertical: true, rim_alpha: 0.12 })
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 5.0
+        corners: .Squircle
+    })
+    let txt_st = v.style(ui.Style { color: .Some(p.text), font: ty.mono, text_trim: .Cap })
+    v.row(key, ui.Box { style: box_st, w: .Hug, h: .Fixed { pt: 24.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center, justify: .Center }) { mut v =>
+        v.text("$key-t", label, txt_st)
+    }
+}
+
+// GPU-accelerated Liquid Glass Prism in-app notification toast (zero layout shift, auto-dismissing).
+pub fn draw_gpu_toast(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    if s.status_banner.is_empty() { return }
+    let light = theme.uses_light_glass()
+    let is_warn = str_contains_ci(s.status_banner, "deleted") || str_contains_ci(s.status_banner, "failed")
+    let beacon = if is_warn { p.accent } else { ui.Color.from_rgb(0x34D399, 1.0) }
+    let halo_col = if is_warn {
+        ui.Color.from_rgb(0xCE4559, 0.28)
+    } else {
+        ui.Color.from_rgb(0x34D399, 0.28)
+    }
+
+    let pill_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x06070B, 0.94))
+        border: .Some(ui.Color.from_rgb(0xFFFFFF, 0.16))
+        border_w: 0.85
+        radius: 17.0
+        corners: .Capsule
+        clip_children: true
+        glass: .Surface
+        glass_rim: .Some(ui.GlassRim {
+            width: 1.05
+            glow_spread: 16.0
+            glow: if light { 0.14 } else { 0.18 }
+            prism: 0.58
+            sheen: 0.58
+            corner: 0.50
+            wash: 0.05
+        })
+        shadow_blur: 20.0
+        shadow_dy: 6.0
+        shadow_alpha: if light { 0.28 } else { 0.55 }
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(ui.Color.from_rgb(0xF8FAFC, 0.96))
+        font: ty.label
+        text_trim: .Cap
+    })
+    let halo_st = v.style(ui.Style { bg: .Some(halo_col), corners: .Circle })
+    let dot_st = v.style(ui.Style { bg: .Some(beacon), corners: .Circle })
+    let sep_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xFFFFFF, 0.16)) })
+    let frac = if s.banner_remaining < 0.0 { 0.0 } else if s.banner_remaining > 1.0 { 1.0 } else { s.banner_remaining }
+    let prog_st = v.style(ui.Style {
+        bg: .Some(beacon)
+        corners: .Capsule
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+
+    v.col("gpu-toast", ui.Box { style: pill_st, w: .Hug, h: .Fixed { pt: 34.0 }, justify: .SpaceBetween }) { mut v =>
+        v.on_click(Msg.DismissBanner)
+        v.row("gpu-toast-in", ui.Box { w: .Hug, h: .Fixed { pt: 31.0 }, pad: ui.Insets { left: 11.0, right: 8.0, top: 0.0, bottom: 0.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.row("gpu-toast-h", ui.Box { style: halo_st, w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.rect("gpu-toast-d", ui.Box { style: dot_st, w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 } })
+            }
+            v.text("gpu-toast-t", s.status_banner, txt_st)
+            v.rect("gpu-toast-s", ui.Box { style: sep_st, w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 13.0 } })
+            v.row("gpu-toast-x", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+                icon_close(mut v, "gpu-toast-xi", 8.5, ui.Color.from_rgb(0xFFFFFF, 0.62))
+            }
+        }
+        v.row("gpu-toast-bar", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, pad: ui.Insets.xy(16.0, 0.0), align: .Center, justify: .Start }) { mut v =>
+            v.rect("gpu-toast-fill", ui.Box { style: prog_st, w: .Fixed { pt: 140.0 * frac }, h: .Fixed { pt: 1.8 } })
+        }
+    }
+}

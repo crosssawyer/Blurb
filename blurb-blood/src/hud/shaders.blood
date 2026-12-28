@@ -1,0 +1,25 @@
+namespace blurb
+
+// Renders Blurb's real metallurgical surface finishes (`Clean`, `LiquidGlassPrism`,
+// `TitaniumAfterburner`, `MetallicCaustic`) using synthesized brushed-metal & caustic
+// GPU textures — 1-to-1 with Rune Blurb's `src/ui/materials.rs`.
+
+pub fn draw_finish_fx<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    finish: HudFinish,
+    size: ui.Size,
+) {
+    match finish {
+        .Clean => ()
+        .LiquidGlassPrism => {
+            v.image(key, size, ui.ImageId { raw: FINISH_PRISM_SLOT.to_u32() })
+        }
+        .TitaniumAfterburner => {
+            v.image(key, size, ui.ImageId { raw: FINISH_AFTERBURNER_SLOT.to_u32() })
+        }
+        .MetallicCaustic => {
+            v.image(key, size, ui.ImageId { raw: FINISH_CAUSTIC_SLOT.to_u32() })
+        }
+    }
+}

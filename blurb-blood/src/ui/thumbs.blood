@@ -1,0 +1,309 @@
+namespace blurb
+
+// Pure-Blood PNG thumbnail decoding, bead-blasted matte micro-grain,
+// real metallurgical HUD surface finishes (Titanium Afterburner & PVD Metallic Caustic
+// ported 1-to-1 from src/ui/materials.rs), and synthetic telemetry demo preview.
+
+// Note: pkg/ui Metal backend supports image slots 1..=256 (`MAX_IMAGES = 256`).
+// User screenshot thumbnails use slots 1..=235 (`item_thumb_slot`);
+// built-in textures reserve slots 241..=250 so they never collide.
+pub const GRAIN_CHARCOAL_SLOT: u64 = 241
+pub const GRAIN_STONE_SLOT: u64 = 242
+pub const GRAIN_CLAY_SLOT: u64 = 243
+pub const FINISH_AFTERBURNER_SLOT: u64 = 244
+pub const FINISH_CAUSTIC_SLOT: u64 = 245
+pub const FINISH_PRISM_SLOT: u64 = 246
+pub const DEMO_PREVIEW_SLOT: u64 = 250
+
+pub fn item_thumb_slot(item_id: u64) -> u64 {
+    if item_id == 0 {
+        DEMO_PREVIEW_SLOT
+    } else {
+        ((item_id - 1) % 235) + 1
+    }
+}
+
+priv fn clamp01(v: f32) -> f32 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+priv fn u8_clamp(v: f32) -> u8 {
+    let c = clamp01(v)
+    (c * 255.0).to_u8()
+}
+
+priv fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = clamp01((x - e0) / (e1 - e0))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn fast_exp_neg(x: f32) -> f32 {
+    if x <= 0.0 { return 1.0 }
+    if x > 14.0 { return 0.0 }
+    let x2 = x * x
+    1.0 / (1.0 + x + 0.5 * x2 + 0.16667 * x2 * x + 0.04167 * x2 * x2)
+}
+
+priv fn fast_sin(rad: f32) -> f32 {
+    let turns = rad * 0.15915494
+    let f = turns - turns.to_i64().to_f32()
+    let p = if f < 0.0 { f + 1.0 } else { f }
+    let x = p * 2.0 - 1.0
+    let ax = if x < 0.0 { -x } else { x }
+    let y = 4.0 * x * (1.0 - ax)
+    0.775 * y + 0.225 * y * (if y < 0.0 { -y } else { y })
+}
+
+pub fn upload_png_texture(host: u64, slot_id: u64, path: str) -> bool needs { std.sys.Fs, ui.WindowHost } {
+    if host == 0 || slot_id == 0 || path.is_empty() { return false }
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return false }
+    let img = try { image.decode(bytes, image.Caps {})? } catch { _ => return false }
+    if img.w == 0 || img.h == 0 { return false }
+    let uploaded = ui.WindowHost.image(host, slot_id, img.pixels, img.w.to_u64(), img.h.to_u64())
+    uploaded != 0
+}
+
+@overflow(wrap)
+pub fn upload_grain_texture(host: u64, slot_id: u64, light: bool, alpha: u8) -> bool needs { ui.WindowHost } {
+    if host == 0 { return false }
+    // Compact 320x240 ultra-fine grain (~300 KB instead of 1.7 MB × 3!)
+    let w: u64 = 320
+    let h: u64 = 240
+    let count = w * h
+    let data = std.bytes.Bytes.with_capacity(count * 4)
+    let seed: u32 = 0x9E37_79B9u32
+    let alpha_u32 = alpha.to_u32()
+    for _ in 0..count {
+        seed = seed ^ (seed << 13u32)
+        seed = seed ^ (seed >> 17u32)
+        seed = seed ^ (seed << 5u32)
+        let v = (seed & 0xFFu32).to_u8()
+        let tone: u8 = if light {
+            if v > 128u8 { 255u8 } else { 0u8 }
+        } else if v > 128u8 {
+            210u8
+        } else {
+            16u8
+        }
+        let a = (((seed >> 8u32) & 0xFFu32) * alpha_u32 / 255u32).to_u8()
+        data.push_byte(tone)
+        data.push_byte(tone)
+        data.push_byte(tone)
+        data.push_byte(a)
+    }
+    let _ = ui.WindowHost.image(host, slot_id, data.view_of(), w, h)
+    true
+}
+
+// Exact metallurgical Titanium Afterburner finish ported from src/ui/materials.rs.
+@overflow(wrap)
+pub fn upload_afterburner_texture(host: u64, slot_id: u64, notch_blend: bool) -> bool needs { ui.WindowHost } {
+    if host == 0 { return false }
+    let w: u64 = 224
+    let h: u64 = 46
+    let data = std.bytes.Bytes.with_capacity(w * h * 4)
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    for y in 0..h {
+        let v = y.to_f32() / hf
+        let notch_m = if notch_blend { smoothstep(0.0, 0.34, v) } else { 1.0 }
+        let row_hash = (((y * 2654435761u64) ^ (y >> 3)) & 255u64).to_f32() / 255.0 - 0.5
+        let bottom_d = 1.0 - v
+        let top_bevel = if notch_blend { 0.0 } else { fast_exp_neg(v * 14.0) * 0.11 }
+        for x in 0..w {
+            let u = x.to_f32() / wf
+            let cx = u - 0.5
+            let grain = row_hash * 0.55 + fast_sin(x.to_f32() * 0.14 + y.to_f32() * 3.1) * 0.15
+            let r_base = 0.072 * (1.0 - v) + 0.030 * v + 0.022 * grain
+            let g_base = 0.078 * (1.0 - v) + 0.033 * v + 0.024 * grain
+            let b_base = 0.096 * (1.0 - v) + 0.043 * v + 0.028 * grain
+
+            let r_heat = std.f32.sqrt(cx * cx * 2.19 + bottom_d * bottom_d * 0.88)
+            let dc = (r_heat - 0.54) / 0.135
+            let dv = (r_heat - 0.39) / 0.110
+            let db = (r_heat - 0.25) / 0.095
+            let ds = (r_heat - 0.14) / 0.080
+            let mark_cobalt = fast_exp_neg(dc * dc)
+            let mark_violet = fast_exp_neg(dv * dv)
+            let mark_bronze = fast_exp_neg(db * db)
+            let mark_straw = fast_exp_neg(ds * ds)
+
+            let sdx = (u - 0.52) - (v - 0.5) * 0.14
+            let metal_spec = fast_exp_neg(sdx * sdx * 11.5) * (0.86 + 0.36 * grain)
+            let oxide = 0.74 + 0.50 * metal_spec
+
+            let plasma_outer = fast_exp_neg(r_heat * 3.8)
+            let plasma_blue = fast_exp_neg(bottom_d * 3.6) * fast_exp_neg(cx * cx * 11.5)
+            let throat_hot = fast_exp_neg(bottom_d * 18.0) * fast_exp_neg(cx * cx * 26.0)
+            let throat_amber = fast_exp_neg(bottom_d * 10.0) * fast_exp_neg(cx * cx * 14.0)
+
+            let tr = (0.14 * mark_cobalt * 0.42 + 0.48 * mark_violet * 0.44 + 0.80 * mark_bronze * 0.46 + 0.96 * mark_straw * 0.36) * oxide
+            let tg = (0.32 * mark_cobalt * 0.42 + 0.18 * mark_violet * 0.44 + 0.40 * mark_bronze * 0.46 + 0.78 * mark_straw * 0.36) * oxide
+            let tb = (0.78 * mark_cobalt * 0.42 + 0.74 * mark_violet * 0.44 + 0.16 * mark_bronze * 0.46 + 0.46 * mark_straw * 0.36) * oxide
+
+            let ar = 0.34 * (plasma_outer * 0.36 + plasma_blue * 0.42) + 0.48 * plasma_outer * 0.20 + 1.00 * throat_hot * 0.82 + 1.00 * throat_amber * 0.45
+            let ag = 0.56 * (plasma_outer * 0.36 + plasma_blue * 0.42) + 0.24 * plasma_outer * 0.20 + 0.96 * throat_hot * 0.82 + 0.62 * throat_amber * 0.45
+            let ab = 1.00 * (plasma_outer * 0.36 + plasma_blue * 0.42) + 0.82 * plasma_outer * 0.20 + 0.90 * throat_hot * 0.82 + 0.26 * throat_amber * 0.45
+
+            let gc = 1.0 + grain * (0.24 + 0.32 * smoothstep(0.22, 1.0, v))
+            let fr = (r_base + 0.15 * metal_spec + (tr + ar) * gc + 0.84 * top_bevel) * notch_m
+            let fg = (g_base + 0.17 * metal_spec + (tg + ag) * gc + 0.88 * top_bevel) * notch_m
+            let fb = (b_base + 0.21 * metal_spec + (tb + ab) * gc + 0.96 * top_bevel) * notch_m
+
+            data.push_byte(u8_clamp(fr))
+            data.push_byte(u8_clamp(fg))
+            data.push_byte(u8_clamp(fb))
+            data.push_byte(255u8)
+        }
+    }
+    let _ = ui.WindowHost.image(host, slot_id, data.view_of(), w, h)
+    true
+}
+
+// Dark PVD brushed obsidian + liquid pearl-white bottom caustic ported from src/ui/materials.rs.
+@overflow(wrap)
+pub fn upload_caustic_texture(host: u64, slot_id: u64, notch_blend: bool) -> bool needs { ui.WindowHost } {
+    if host == 0 { return false }
+    let w: u64 = 224
+    let h: u64 = 46
+    let data = std.bytes.Bytes.with_capacity(w * h * 4)
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    for y in 0..h {
+        let v = y.to_f32() / hf
+        let notch_m = if notch_blend { smoothstep(0.0, 0.34, v) } else { 1.0 }
+        let row_hash = (((y * 2246822519u64) ^ (y >> 2)) & 255u64).to_f32() / 255.0 - 0.5
+        let bottom_d = 1.0 - v
+        let top_bevel = if notch_blend { 0.0 } else { fast_exp_neg(v * 15.0) * 0.10 }
+        for x in 0..w {
+            let u = x.to_f32() / wf
+            let grain = row_hash * 0.48 + fast_sin(x.to_f32() * 0.11 + y.to_f32() * 4.1) * 0.15
+            let base = 0.058 * (1.0 - v) + 0.024 * v + 0.018 * grain
+            let sdx = (u - 0.46) - (v - 0.5) * 0.28
+            let spec = fast_exp_neg(sdx * sdx * 9.5) * (0.88 + 0.34 * grain)
+            let caust_w = 0.5 + 0.5 * fast_sin(u * 13.0 + fast_sin(u * 6.0 - 1.2) * 1.4)
+            let caust = fast_exp_neg(bottom_d * 5.2) * (0.28 + 0.58 * caust_w) * smoothstep(0.0, 0.25, u) * smoothstep(1.0, 0.75, u)
+            let lip = fast_exp_neg(bottom_d * 18.0) * (0.34 + 0.45 * caust_w)
+
+            let fr = (base + 0.20 * spec + 0.62 * caust * 0.40 + 0.92 * lip * 0.45 + 0.88 * top_bevel) * notch_m
+            let fg = (base + 0.22 * spec + 0.86 * caust * 0.44 + 0.96 * lip * 0.48 + 0.90 * top_bevel) * notch_m
+            let fb = (base + 0.25 * spec + 0.96 * caust * 0.48 + 1.00 * lip * 0.52 + 0.95 * top_bevel) * notch_m
+
+            data.push_byte(u8_clamp(fr))
+            data.push_byte(u8_clamp(fg))
+            data.push_byte(u8_clamp(fb))
+            data.push_byte(255u8)
+        }
+    }
+    let _ = ui.WindowHost.image(host, slot_id, data.view_of(), w, h)
+    true
+}
+
+// Subtle smoked obsidian liquid glass with razor-thin optical prism dispersion along the lower bevel.
+@overflow(wrap)
+pub fn upload_prism_texture(host: u64, slot_id: u64, notch_blend: bool) -> bool needs { ui.WindowHost } {
+    if host == 0 { return false }
+    let w: u64 = 224
+    let h: u64 = 46
+    let data = std.bytes.Bytes.with_capacity(w * h * 4)
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    for y in 0..h {
+        let v = y.to_f32() / hf
+        let notch_m = if notch_blend { smoothstep(0.0, 0.34, v) } else { 1.0 }
+        let bottom_d = 1.0 - v
+        let top_rim = if notch_blend { 0.0 } else { fast_exp_neg(v * 20.0) * 0.14 }
+        let bot_rim = fast_exp_neg(bottom_d * 16.0)
+        for x in 0..w {
+            let u = x.to_f32() / wf
+            let br = 0.048 * (1.0 - v) + 0.026 * v
+            let bg = 0.052 * (1.0 - v) + 0.028 * v
+            let bb = 0.064 * (1.0 - v) + 0.036 * v
+            // Soft chromatic glass dispersion band along lower bevel
+            let c1 = fast_exp_neg((u - 0.32) * (u - 0.32) * 16.0) * bot_rim * 0.38
+            let c2 = fast_exp_neg((u - 0.52) * (u - 0.52) * 16.0) * bot_rim * 0.34
+            let c3 = fast_exp_neg((u - 0.70) * (u - 0.70) * 16.0) * bot_rim * 0.32
+            let fr = (br + 0.42 * c1 + 0.75 * c2 + 0.99 * c3 + top_rim) * notch_m
+            let fg = (bg + 0.90 * c1 + 0.52 * c2 + 0.72 * c3 + top_rim) * notch_m
+            let fb = (bb + 1.00 * c1 + 0.98 * c2 + 0.45 * c3 + top_rim) * notch_m
+            data.push_byte(u8_clamp(fr))
+            data.push_byte(u8_clamp(fg))
+            data.push_byte(u8_clamp(fb))
+            data.push_byte(255u8)
+        }
+    }
+    let _ = ui.WindowHost.image(host, slot_id, data.view_of(), w, h)
+    true
+}
+
+// Signature Blurb synthetic telemetry waveform screenshot preview (matching docs/screenshots/hero-notch.png).
+pub fn upload_demo_preview_texture(host: u64) -> bool needs { ui.WindowHost } {
+    if host == 0 { return false }
+    let w: u64 = 320
+    let h: u64 = 200
+    let data = std.bytes.Bytes.with_capacity(w * h * 4)
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    for y in 0..h {
+        let v = y.to_f32() / hf
+        for x in 0..w {
+            let u = x.to_f32() / wf
+            // Deep atmospheric teal-indigo gradient backdrop
+            let r = 0.14 * (1.0 - u) + 0.16 * u + 0.04 * (1.0 - v)
+            let g = 0.20 * (1.0 - u) + 0.14 * u + 0.06 * (1.0 - v)
+            let b = 0.24 * (1.0 - u) + 0.34 * u + 0.04 * v
+            // Centered dark card frame
+            let in_card = u > 0.16 && u < 0.84 && v > 0.18 && v < 0.82
+            if in_card {
+                r = 0.085
+                g = 0.098
+                b = 0.135
+                // Top amber bar inside card
+                if u > 0.22 && u < 0.62 && v > 0.24 && v < 0.30 {
+                    r = 0.44
+                    g = 0.34
+                    b = 0.16
+                }
+                // Crisp emerald sine telemetry waveform
+                let wy = 0.56 + 0.14 * fast_sin((u - 0.18) * 18.0)
+                let dist = if v > wy { v - wy } else { wy - v }
+                if u > 0.22 && u < 0.78 && dist < 0.018 {
+                    let glow = 1.0 - dist / 0.018
+                    r = r * (1.0 - glow) + 0.18 * glow
+                    g = g * (1.0 - glow) + 0.88 * glow
+                    b = b * (1.0 - glow) + 0.64 * glow
+                }
+            }
+            data.push_byte(u8_clamp(r))
+            data.push_byte(u8_clamp(g))
+            data.push_byte(u8_clamp(b))
+            data.push_byte(255u8)
+        }
+    }
+    let _ = ui.WindowHost.image(host, DEMO_PREVIEW_SLOT, data.view_of(), w, h)
+    true
+}
+
+pub fn upload_theme_grain(host: u64, theme: ThemePreset) needs { ui.WindowHost } {
+    if host == 0 || !theme.uses_grain() { return }
+    match theme {
+        .Charcoal => { let _ = upload_grain_texture(host, GRAIN_CHARCOAL_SLOT, false, 4u8) }
+        .Stone => { let _ = upload_grain_texture(host, GRAIN_STONE_SLOT, true, 3u8) }
+        .MatteClay => { let _ = upload_grain_texture(host, GRAIN_CLAY_SLOT, true, 4u8) }
+        _ => ()
+    }
+}
+
+pub fn upload_appearance_swatches(host: u64) needs { ui.WindowHost } {
+    if host == 0 { return }
+    let _ = upload_afterburner_texture(host, FINISH_AFTERBURNER_SLOT, false)
+    let _ = upload_caustic_texture(host, FINISH_CAUSTIC_SLOT, false)
+    let _ = upload_prism_texture(host, FINISH_PRISM_SLOT, false)
+}
+
+pub fn has_uploaded_id(ids: Vec<u64>, target: u64) -> bool {
+    for x in ids {
+        if x == target { return true }
+    }
+    false
+}

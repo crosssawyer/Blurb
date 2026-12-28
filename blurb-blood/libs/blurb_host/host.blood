@@ -1,0 +1,268 @@
+/// Typed Blood bindings over the thin macOS host shims (`libs/blurb_host/mac/*.m`).
+namespace blurb_host
+
+pub const HK_SLOT_CAPTURE: u64 = 1
+pub const HK_SLOT_QUICK_NOTE: u64 = 2
+pub const HK_SLOT_TOGGLE_INBOX: u64 = 3
+
+pub const STATUS_CMD_CAPTURE: u64 = 1
+pub const STATUS_CMD_QUICK_NOTE: u64 = 2
+pub const STATUS_CMD_OPEN_INBOX: u64 = 3
+pub const STATUS_CMD_OPEN_SETTINGS: u64 = 4
+pub const STATUS_CMD_SHOW_HUD: u64 = 5
+pub const STATUS_CMD_QUIT: u64 = 6
+
+pub const HAPTIC_GENERIC: u64 = 0
+pub const HAPTIC_ALIGNMENT: u64 = 1
+pub const HAPTIC_LEVEL_CHANGE: u64 = 2
+
+pub const PRIVACY_SCREEN_CAPTURE: u64 = 0
+pub const PRIVACY_ACCESSIBILITY: u64 = 1
+pub const PRIVACY_INPUT_MONITORING: u64 = 2
+
+pub const BAR_ACT_NOTE_SUBMIT: u64 = 1
+pub const BAR_ACT_PROMOTE_TODO: u64 = 2
+pub const BAR_ACT_ANNOTATE: u64 = 3
+pub const BAR_ACT_COPY: u64 = 4
+pub const BAR_ACT_CYCLE_STACK: u64 = 5
+pub const BAR_ACT_TOGGLE_PIN: u64 = 6
+pub const BAR_ACT_OPEN_INBOX: u64 = 7
+pub const BAR_ACT_DISMISSED: u64 = 8
+pub const BAR_ACT_SET_DOCK: u64 = 9
+
+pub extern service SystemHost {
+    fn now_ns() -> u64 = "blurb_mac_now_ns"
+    fn epoch_ms() -> u64 = "blurb_mac_epoch_ms"
+    fn sleep_ms(ms: u64) = "blurb_mac_sleep_ms"
+    fn pb_write_png_file(path: [u8]) -> u64 = "blurb_mac_pb_write_png_file"
+    fn pb_write_text(utf8: [u8]) -> u64 = "blurb_mac_pb_write_text"
+    fn frontmost_app_name(mut out: [u8]) -> u64 = "blurb_mac_frontmost_app_name"
+    fn haptic(kind: u64) -> u64 = "blurb_mac_haptic"
+    fn set_dock_visible(visible: u64) -> u64 = "blurb_mac_set_dock_visible"
+    fn open_privacy_pane(kind: u64) -> u64 = "blurb_mac_open_privacy_pane"
+    fn reveal_path(path: [u8], select_file: u64) -> u64 = "blurb_mac_reveal_path"
+    fn open_url(url: [u8]) -> u64 = "blurb_mac_open_url"
+    fn screen_cap_trusted() -> u64 = "blurb_mac_screen_cap_trusted"
+    fn ax_trusted() -> u64 = "blurb_mac_ax_trusted"
+    fn request_screen_cap() -> u64 = "blurb_mac_request_screen_cap"
+    fn request_ax() -> u64 = "blurb_mac_request_ax"
+    fn activate_app() -> u64 = "blurb_mac_activate_app"
+    fn cursor_display(mut out: [f64]) -> u64 = "blurb_mac_cursor_display"
+    fn start_file_drag(path: [u8]) -> u64 = "blurb_mac_start_file_drag"
+    fn update_check_start(repo: [u8]) -> u64 = "blurb_mac_update_check_start"
+    fn update_check_poll(mut out: [u8]) -> u64 = "blurb_mac_update_check_poll"
+}
+
+pub extern service CaptureHost {
+    fn picker_open() -> u64 = "blurb_mac_picker_open"
+    fn picker_poll(mut out_did: [u64], mut out_rect: [f64]) -> u64 = "blurb_mac_picker_poll"
+    fn capture_rect_png(did: u64, x: f64, y: f64, w: f64, h: f64, path: [u8], mut out_wh: [u64]) -> u64 = "blurb_mac_capture_rect_png"
+}
+
+pub extern service IpcHost {
+    fn listen(path: [u8]) -> u64 = "blurb_mac_ipc_listen"
+    fn poll(handle: u64, mut out: [u8]) -> u64 = "blurb_mac_ipc_poll"
+    fn close(handle: u64) -> u64 = "blurb_mac_ipc_close"
+    fn send(path: [u8], msg: [u8]) -> u64 = "blurb_mac_ipc_send"
+}
+
+pub extern service AudioHost {
+    fn play_pcm_f32(pcm: [f32], sample_rate: u64) -> u64 = "blurb_mac_play_pcm_f32"
+}
+
+pub extern service HotkeyHost {
+    fn start() -> u64 = "blurb_mac_hotkey_start"
+    fn stop(handle: u64) -> u64 = "blurb_mac_hotkey_stop"
+    fn set_slot(handle: u64, slot: u64, keycode: u64, mod_bits: u64) -> u64 = "blurb_mac_hotkey_set_slot"
+    fn poll(handle: u64) -> u64 = "blurb_mac_hotkey_poll"
+}
+
+pub extern service StatusHost {
+    fn open() -> u64 = "blurb_mac_status_open"
+    fn set_badge(handle: u64, open_count: u64) -> u64 = "blurb_mac_status_set_badge"
+    fn poll(handle: u64) -> u64 = "blurb_mac_status_poll"
+    fn close(handle: u64) -> u64 = "blurb_mac_status_close"
+}
+
+pub extern service BarHost {
+    fn show(
+        item_id: u64,
+        png_path: [u8],
+        dims: [u8],
+        src_app: [u8],
+        pos_mode: u64,
+        auto_hide_secs: u64,
+        stack_count: u64,
+        stack_idx: u64,
+        accent_hex: u64,
+        light_glass: u64,
+    ) -> u64 = "blurb_mac_bar_show"
+    fn show_toast(msg: [u8], is_agent: u64, pos_mode: u64, accent_hex: u64, light_glass: u64) -> u64 = "blurb_mac_bar_show_toast"
+    fn open_note(item_id: u64, pos_mode: u64, accent_hex: u64, light_glass: u64) -> u64 = "blurb_mac_bar_open_note"
+    fn hide() -> u64 = "blurb_mac_bar_hide"
+    fn poll(mut out_id: [u64], mut out_text: [u8], mut out_len: [u64]) -> u64 = "blurb_mac_bar_poll"
+    fn snapshot(out_png: [u8], light_glass: u64) -> u64 = "blurb_mac_bar_snapshot"
+    fn show_stack(
+        item_id: u64,
+        png_path: [u8],
+        dock_idx: u64,
+        auto_hide_secs: u64,
+        stack_count: u64,
+        stack_idx: u64,
+        accent_hex: u64,
+        light_glass: u64,
+    ) -> u64 = "blurb_mac_stack_show"
+    fn hide_stack() -> u64 = "blurb_mac_stack_hide"
+    fn stack_snapshot(out_png: [u8], light_glass: u64) -> u64 = "blurb_mac_stack_snapshot"
+}
+
+pub fn slice_to_str(buf: [u8], n: u64) -> str {
+    let lim = if n < buf.len() { n } else { buf.len() }
+    let out: Vec<u8> = Vec.with_capacity<u8>(lim)
+    for i in 0..lim {
+        out.push(buf[i])
+    }
+    try { std.text.from_utf8(out)? } catch { _ => "" }
+}
+
+pub fn copy_png_file(path: str) -> bool needs { SystemHost } {
+    let b = std.bytes.of_str(path)
+    SystemHost.pb_write_png_file(b.view_of()) != 0
+}
+
+pub fn copy_text(text: str) -> bool needs { SystemHost } {
+    let b = std.bytes.of_str(text)
+    SystemHost.pb_write_text(b.view_of()) != 0
+}
+
+pub fn frontmost_app() -> str needs { SystemHost } {
+    let buf: [u8; 128] = [0u8; 128]
+    let n = SystemHost.frontmost_app_name(mut buf)
+    slice_to_str(buf, n)
+}
+
+pub fn reveal_path(path: str, select_file: bool) -> bool needs { SystemHost } {
+    let b = std.bytes.of_str(path)
+    SystemHost.reveal_path(b.view_of(), if select_file { 1 } else { 0 }) != 0
+}
+
+pub fn open_url(url: str) -> bool needs { SystemHost } {
+    let b = std.bytes.of_str(url)
+    SystemHost.open_url(b.view_of()) != 0
+}
+
+pub fn start_file_drag(path: str) -> bool needs { SystemHost } {
+    let b = std.bytes.of_str(path)
+    SystemHost.start_file_drag(b.view_of()) != 0
+}
+
+pub fn ipc_listen(path: str) -> u64 needs { IpcHost } {
+    let b = std.bytes.of_str(path)
+    IpcHost.listen(b.view_of())
+}
+
+pub fn ipc_poll(handle: u64) -> Option<str> needs { IpcHost } {
+    if handle == 0 { return .None }
+    let buf: [u8; 512] = [0u8; 512]
+    let n = IpcHost.poll(handle, mut buf)
+    if n == 0 { return .None }
+    .Some(slice_to_str(buf, n).trim())
+}
+
+pub fn ipc_send(path: str, msg: str) -> bool needs { IpcHost } {
+    let pb = std.bytes.of_str(path)
+    let mb = std.bytes.of_str(msg)
+    IpcHost.send(pb.view_of(), mb.view_of()) != 0
+}
+
+pub fn check_update_start(repo: str) needs { SystemHost } {
+    let b = std.bytes.of_str(repo)
+    let _ = SystemHost.update_check_start(b.view_of())
+}
+
+pub fn check_update_poll() -> Option<str> needs { SystemHost } {
+    let buf: [u8; 64] = [0u8; 64]
+    let n = SystemHost.update_check_poll(mut buf)
+    if n == 0 { .None } else { .Some(slice_to_str(buf, n).trim()) }
+}
+
+pub fn bar_show(
+    item_id: u64,
+    png_path: str,
+    dims: str,
+    src_app: str,
+    pos_mode: u64,
+    auto_hide_secs: u64,
+    stack_count: u64,
+    stack_idx: u64,
+    accent_hex: u64,
+    style_flags: u64,
+) needs { BarHost } {
+    let pb = std.bytes.of_str(png_path)
+    let db = std.bytes.of_str(dims)
+    let sb = std.bytes.of_str(src_app)
+    let _ = BarHost.show(
+        item_id, pb.view_of(), db.view_of(), sb.view_of(),
+        pos_mode, auto_hide_secs, stack_count, stack_idx,
+        accent_hex, style_flags,
+    )
+}
+
+pub fn bar_show_stack(
+    item_id: u64,
+    png_path: str,
+    dock_idx: u64,
+    auto_hide_secs: u64,
+    stack_count: u64,
+    stack_idx: u64,
+    accent_hex: u64,
+    style_flags: u64,
+) needs { BarHost } {
+    let pb = std.bytes.of_str(png_path)
+    let _ = BarHost.show_stack(
+        item_id, pb.view_of(), dock_idx, auto_hide_secs,
+        stack_count, stack_idx, accent_hex, style_flags,
+    )
+}
+
+pub fn bar_show_toast(msg: str, is_agent: bool, pos_mode: u64, accent_hex: u64, style_flags: u64) needs { BarHost } {
+    let mb = std.bytes.of_str(msg)
+    let _ = BarHost.show_toast(mb.view_of(), if is_agent { 1 } else { 0 }, pos_mode, accent_hex, style_flags)
+}
+
+pub fn bar_snapshot(out_png: str, light_glass: bool) -> bool needs { BarHost } {
+    let pb = std.bytes.of_str(out_png)
+    BarHost.snapshot(pb.view_of(), if light_glass { 1 } else { 0 }) != 0
+}
+
+pub fn stack_snapshot(out_png: str, light_glass: bool) -> bool needs { BarHost } {
+    let pb = std.bytes.of_str(out_png)
+    BarHost.stack_snapshot(pb.view_of(), if light_glass { 1 } else { 0 }) != 0
+}
+
+pub struct CursorDisplay {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 1512.0
+    pub h: f32 = 982.0
+    pub safe_top: f32 = 0.0
+    pub scale: f32 = 2.0
+    pub has_notch: bool = false
+}
+
+pub fn cursor_display() -> CursorDisplay needs { SystemHost } {
+    let out: [f64; 8] = [0.0; 8]
+    let n = SystemHost.cursor_display(mut out)
+    if n < 7 {
+        return CursorDisplay {}
+    }
+    CursorDisplay {
+        x: out[0].to_f32()
+        y: out[1].to_f32()
+        w: out[2].to_f32()
+        h: out[3].to_f32()
+        safe_top: out[4].to_f32()
+        scale: out[5].to_f32()
+        has_notch: out[6] > 0.5
+    }
+}

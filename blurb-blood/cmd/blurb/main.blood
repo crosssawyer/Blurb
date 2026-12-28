@@ -1,0 +1,17 @@
+/// Binary entry point for Blurb Blood.
+namespace blurb_cmd
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+    provide {
+        ui.WindowHost,
+        blurb_host.SystemHost,
+        blurb_host.AudioHost,
+        blurb_host.HotkeyHost,
+        blurb_host.StatusHost,
+        blurb_host.CaptureHost,
+        blurb_host.IpcHost,
+        blurb_host.BarHost,
+    } {
+        blurb.run_main()
+    }
+}

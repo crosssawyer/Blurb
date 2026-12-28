@@ -1,0 +1,81 @@
+namespace blurb
+
+// Local filesystem persistence for Blurb (~/Documents/Blurb/).
+// Effect-typed with std.sys.Env + std.sys.Fs so tests can run against MemFs.
+
+pub fn data_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("BLURB_DIR") is .Some(custom) {
+        let trimmed = custom.trim()
+        if !trimmed.is_empty() {
+            return trimmed
+        }
+    }
+    if std.sys.Env.var("SNAPNOTE_DIR") is .Some(custom) {
+        let trimmed = custom.trim()
+        if !trimmed.is_empty() {
+            return trimmed
+        }
+    }
+    let home = std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "/tmp"
+    std.path.join(home, "Documents/Blurb")
+}
+
+pub fn media_dir() -> str needs { std.sys.Env } {
+    std.path.join(data_dir(), "Screenshots")
+}
+
+pub fn store_path() -> str needs { std.sys.Env } {
+    std.path.join(data_dir(), "notes.json")
+}
+
+pub fn alloc_media_paths(id: u64) -> (str, str) needs { std.sys.Env } {
+    let dir = media_dir()
+    (std.path.join(dir, "snap-$id-raw.png"), std.path.join(dir, "snap-$id.png"))
+}
+
+pub fn ensure_dirs() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(media_dir())?
+}
+
+pub fn save_store_to(path: str, data: StoreData) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.json.encode(data)
+    let pretty = std.json.format_pretty(raw) ?? raw
+    std.sys.write_text(path, pretty)?
+}
+
+pub fn load_store_from(path: str) -> StoreData needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text(path) ?? ""
+    if raw.is_empty() {
+        return StoreData {}
+    }
+    std.json.decode<StoreData>(raw) ?? StoreData {}
+}
+
+pub fn save_store(data: StoreData) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    ensure_dirs()?
+    save_store_to(store_path(), data)?
+}
+
+pub fn load_store() -> StoreData needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let data = load_store_from(store_path())
+    let expired = data.take_expired_at(unix_now())
+    if !expired.is_empty() {
+        let _ = try { save_store(data)? } catch { std.sys.IoError { .. } => () }
+    }
+    move data
+}
+
+pub fn format_bytes(bytes: u64) -> str {
+    if bytes >= 1024 * 1024 {
+        let tenths = (bytes * 10) / (1024 * 1024)
+        let whole = tenths / 10
+        let frac = tenths % 10
+        "$whole.$frac MB"
+    } else if bytes >= 1024 {
+        "${bytes / 1024} KB"
+    } else if bytes == 0 {
+        "0 KB"
+    } else {
+        "1 KB"
+    }
+}

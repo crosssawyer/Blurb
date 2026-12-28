@@ -1,0 +1,70 @@
+namespace blurb
+
+/// Parses a canonical shortcut accelerator (e.g. `"alt+shift+s"`) into
+/// `(macOS_virtual_keycode, mod_bits)` where `mod_bits`:
+/// bit0=Shift, bit1=Ctrl, bit2=Alt/Opt, bit3=Cmd.
+pub fn parse_mac_accelerator(accel: str) -> (u64, u64) {
+    let mods: u64 = 0
+    let keycode: u64 = 0xFFFF
+    for raw in accel.split("+") {
+        let p = ascii_lower_str(raw.trim())
+        match p {
+            "shift" => mods = mods | 1
+            "ctrl" | "control" => mods = mods | 2
+            "alt" | "opt" | "option" => mods = mods | 4
+            "super" | "cmd" | "command" | "meta" | "logo" | "mod" => mods = mods | 8
+            "a" => keycode = 0
+            "s" => keycode = 1
+            "d" => keycode = 2
+            "f" => keycode = 3
+            "h" => keycode = 4
+            "g" => keycode = 5
+            "z" => keycode = 6
+            "x" => keycode = 7
+            "c" => keycode = 8
+            "v" => keycode = 9
+            "b" => keycode = 11
+            "q" => keycode = 12
+            "w" => keycode = 13
+            "e" => keycode = 14
+            "r" => keycode = 15
+            "y" => keycode = 16
+            "t" => keycode = 17
+            "1" => keycode = 18
+            "2" => keycode = 19
+            "3" => keycode = 20
+            "4" => keycode = 21
+            "6" => keycode = 22
+            "5" => keycode = 23
+            "9" => keycode = 25
+            "7" => keycode = 26
+            "8" => keycode = 28
+            "0" => keycode = 29
+            "o" => keycode = 31
+            "u" => keycode = 32
+            "i" => keycode = 34
+            "p" => keycode = 35
+            "l" => keycode = 37
+            "j" => keycode = 38
+            "k" => keycode = 40
+            "n" => keycode = 45
+            "m" => keycode = 46
+            "space" => keycode = 49
+            _ => ()
+        }
+    }
+    (keycode, mods)
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65 && ch <= 90 {
+            b.push_byte(ch + 32)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() ?? s
+}

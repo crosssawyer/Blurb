@@ -1,0 +1,221 @@
+namespace blurb
+
+// Agent-native CLI subcommands for Blurb.
+// Shares the same ~/Documents/Blurb/notes.json store as the GUI.
+
+priv fn out_line(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out("$s\n")? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("stdout write error") }
+}
+
+priv fn print_help() needs { std.sys.Stdio } {
+    out_line("Blurb (Blood) — Tactile GPU screenshot, quick-note & agent to-do HUD")
+    out_line("")
+    out_line("USAGE:")
+    out_line("  blurb                              Launch native Blood GPU UI")
+    out_line("  blurb add <text> [--tag <t>]       Add a note/to-do (auto-extracts #tags)")
+    out_line("  blurb list [--status open|done|snaps|all] [--tag <t>] [--json]")
+    out_line("  blurb done <id>                    Mark to-do complete")
+    out_line("  blurb reopen <id>                  Reopen a completed to-do")
+    out_line("  blurb rm <id>                      Delete a to-do")
+    out_line("  blurb notify <message>             Pulse the running HUD with a toast")
+    out_line("  blurb snap | note | inbox          Trigger running HUD actions via IPC")
+    out_line("  blurb mcp                          Run stdio JSON-RPC 2.0 MCP server")
+}
+
+priv fn cli_add(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, blurb_host.IpcHost } {
+    let parts: Vec<str> = []
+    let extra_tags: Vec<str> = []
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--tag" && i + 1 < args.len() {
+            extra_tags.push(args[i + 1].clone())
+            i += 2
+        } else {
+            parts.push(args[i].clone())
+            i += 1
+        }
+    }
+    let text = std.text.join(parts, " ")
+    let store = load_store()
+    let item = store.add_item(text, extra_tags, .Some("CLI"), .None, .None, 0, 0, true, unix_now())
+    try {
+        save_store(store)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Failed to save store.")
+            return 1
+        }
+    }
+    let _ = send_ipc("reload")
+    let raw = std.json.encode(item)
+    out_line(std.json.format_pretty(raw) ?? raw)
+    0
+}
+
+priv fn item_has_tag(item: CaptureItem, tag: str) -> bool {
+    for t in item.tags {
+        if t == tag {
+            return true
+        }
+    }
+    false
+}
+
+priv fn cli_list(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let status = "open"
+    let filter_tag: Option<str> = .None
+    let as_json = false
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--status" && i + 1 < args.len() {
+            status = args[i + 1].clone()
+            i += 2
+        } else if args[i] == "--tag" && i + 1 < args.len() {
+            let raw = args[i + 1].trim()
+            let clean = if raw.starts_with("#") { raw[1..raw.len()].clone() } else { raw }
+            filter_tag = .Some(clean)
+            i += 2
+        } else if args[i] == "--json" {
+            as_json = true
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+
+    let store = load_store()
+    let matched: Vec<CaptureItem> = []
+    for item in store.items {
+        let status_ok = match status {
+            "done" => item.is_todo && item.done
+            "snaps" => item.has_image()
+            "all" => true
+            _ => item.is_todo && !item.done
+        }
+        let tag_ok = match filter_tag {
+            .Some(t) => item_has_tag(item, t)
+            .None => true
+        }
+        if status_ok && tag_ok {
+            matched.push(item.clone())
+        }
+    }
+
+    if as_json {
+        let raw = std.json.encode(matched)
+        out_line(std.json.format_pretty(raw) ?? raw)
+        return 0
+    }
+
+    if matched.is_empty() {
+        out_line("No matching notes or captures.")
+        return 0
+    }
+
+    for item in matched {
+        let check = if item.done { "[x]" } else { "[ ]" }
+        let snap = if item.has_image() { " [snap]" } else { "" }
+        let tag_str = ""
+        if !item.tags.is_empty() {
+            let formatted: Vec<str> = []
+            for t in item.tags {
+                formatted.push("#$t")
+            }
+            tag_str = " ("
+            tag_str.push(std.text.join(formatted, " "))
+            tag_str.push(")")
+        }
+        out_line("$check #${item.id} ${item.display_title()}$snap$tag_str")
+    }
+    0
+}
+
+priv fn cli_set_done(args: Vec<str>, done: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("Provide a numeric note id.")
+        return 1
+    }
+    let id = std.num.parse_u64(args[1].trim()) ?? 0
+    if id == 0 {
+        std.sys.Stdio.eprintln("Provide a numeric note id.")
+        return 1
+    }
+    let store = load_store()
+    if store.set_done(id, done) {
+        try {
+            save_store(store)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Failed to save store.")
+                return 1
+            }
+        }
+        let verb = if done { "Completed" } else { "Reopened" }
+        out_line("$verb #$id")
+        0
+    } else {
+        std.sys.Stdio.eprintln("Note #$id not found.")
+        1
+    }
+}
+
+priv fn cli_remove(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("Provide a numeric note id.")
+        return 1
+    }
+    let id = std.num.parse_u64(args[1].trim()) ?? 0
+    if id == 0 {
+        std.sys.Stdio.eprintln("Provide a numeric note id.")
+        return 1
+    }
+    let store = load_store()
+    if store.remove_item(id) {
+        try {
+            save_store(store)?
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Failed to save store.")
+                return 1
+            }
+        }
+        out_line("Removed #$id")
+        0
+    } else {
+        std.sys.Stdio.eprintln("Note #$id not found.")
+        1
+    }
+}
+
+// Returns .Some(exit_code) when a CLI subcommand was handled, or .None to launch the GUI.
+pub fn try_run_cli(args: Vec<str>) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, blurb_host.IpcHost } {
+    if args.is_empty() {
+        return .None
+    }
+    match args[0] {
+        "mcp" => .Some(run_mcp_server())
+        "add" => .Some(cli_add(args))
+        "list" | "ls" => .Some(cli_list(args))
+        "done" => .Some(cli_set_done(args, true))
+        "reopen" => .Some(cli_set_done(args, false))
+        "rm" | "delete" => .Some(cli_remove(args))
+        "notify" => {
+            let parts: Vec<str> = []
+            for i in 1..args.len() { parts.push(args[i].clone()) }
+            let msg = std.text.join(parts, " ")
+            if !msg.is_empty() {
+                let _ = send_ipc("notify $msg")
+                out_line("Sent HUD notification: $msg")
+            }
+            .Some(0)
+        }
+        "snap" => { let _ = send_ipc("snap"); .Some(0) }
+        "note" => { let _ = send_ipc("note"); .Some(0) }
+        "inbox" => { let _ = send_ipc("inbox"); .Some(0) }
+        "--help" | "-h" | "help" => {
+            print_help()
+            .Some(0)
+        }
+        _ => .None
+    }
+}

@@ -1,0 +1,25 @@
+/// Blurb Blood workspace: thin OS host (`libs/blurb_host`), synced upstream `pkg/*` (gitignored),
+/// pure cross-platform core & GPU UI (`src`), and binary root (`cmd/blurb`).
+Workspace {
+    toolchain: "0.0.25"
+    members: [
+        "pkg/abi",
+        "pkg/color",
+        "pkg/gpu",
+        "pkg/motion",
+        "pkg/objc",
+        "pkg/ui/authority",
+        "pkg/ui/doc",
+        "pkg/ui/handoff",
+        "pkg/ui/render_plan",
+        "pkg/ui/tokens",
+        "pkg/ui",
+        "pkg/ui/app",
+        "pkg/bsqlite",
+        "pkg/verify",
+        "pkg/image",
+        "libs/blurb_host",
+        "src",
+        "cmd/blurb",
+    ]
+}

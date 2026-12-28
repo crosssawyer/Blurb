@@ -1,0 +1,11 @@
+namespace blurb
+
+// Loopback Unix-domain socket IPC between CLI/MCP and the running Blurb GUI.
+
+pub fn ipc_socket_path() -> str needs { std.sys.Env } {
+    std.path.join(data_dir(), "blurb.sock")
+}
+
+pub fn send_ipc(msg: str) -> bool needs { std.sys.Env, blurb_host.IpcHost } {
+    blurb_host.ipc_send(ipc_socket_path(), msg)
+}

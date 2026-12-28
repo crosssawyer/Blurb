@@ -1,0 +1,26 @@
+namespace blurb
+
+pub fn run_main() -> u8 needs {
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Clock,
+    std.sys.Stdio,
+    std.sys.Process,
+    ui.WindowHost,
+    blurb_host.SystemHost,
+    blurb_host.AudioHost,
+    blurb_host.HotkeyHost,
+    blurb_host.StatusHost,
+    blurb_host.CaptureHost,
+    blurb_host.IpcHost,
+    blurb_host.BarHost,
+} {
+    let args = std.os.args()
+    if args.len() >= 2 && args[0] == "--shots" {
+        return render_verification_shots(args[1])
+    }
+    if try_run_cli(args) is .Some(code) {
+        return code
+    }
+    run_gui()
+}

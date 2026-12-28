@@ -1,0 +1,253 @@
+namespace blurb
+
+// Minimalist 4-step interactive Setup Wizard (`AppPage.Onboarding`).
+// Mirrors all v1 features: Theme choice, Floating Stack (default) vs Classic Notch/Pill HUD
+// with instant live preview on every switch, zero-permission Carbon hotkeys + live Screen Recording
+// status, and an interactive pull-away drag & post-capture hotkey playground.
+
+priv fn draw_step_pill(idx: u64, cur: u64, label: str, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let active = idx == cur
+    let done = idx < cur
+    let pill_st = v.style(ui.Style {
+        bg: if active { .Some(p.surface) } else { .Some(ui.Color.clear()) }
+        border: if active { .Some(p.border_strong) } else { .None }
+        border_w: if active { 1.0 } else { 0.0 }
+        radius: 12.0
+        corners: .Capsule
+        pad: ui.Insets.xy(10.0, 0.0)
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let dot_col = if active || done { p.accent } else { p.text_muted }
+    let txt_st = v.style(ui.Style {
+        color: .Some(if active { p.text } else { p.text_muted })
+        font: ty.mono
+        text_trim: .Cap
+    })
+    v.row("ws-$idx", ui.Box { style: pill_st, w: .Hug, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center }) { mut v =>
+        v.rect("ws-d-$idx", ui.Box { style: v.style(ui.Style { bg: .Some(dot_col), corners: .Circle }), w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 } })
+        v.text("ws-t-$idx", label, txt_st)
+    }
+}
+
+pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let hdr_bg = v.style(ui.Style { bg: .Some(p.header_bg) })
+    let title_st = v.style(ui.Style { color: .Some(p.text), font: ty.title, text_trim: .Cap })
+    let body_st = v.style(ui.Style { color: .Some(p.text_secondary), font: ty.body, text_trim: .Cap })
+    let sub_st = v.style(ui.Style { color: .Some(p.text_muted), font: ty.mono, text_trim: .Cap })
+    let nav_lbl = v.style(ui.Style { color: .Some(p.text_secondary), font: ty.label, text_trim: .Cap })
+    let pri_lbl = v.style(ui.Style { color: .Some(p.primary_text), font: ty.label, text_trim: .Cap })
+    let card_st = v.style(ui.Style { animate: true, transition: .Curve(SPRING_SNAPPY), ..style_card(p) })
+    let tac_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_tactile_btn(p, ty.label) })
+    let pri_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_primary_btn(p, ty.label) })
+
+    // Unified Toolbar with 4 step pills centered + Skip right
+    v.row("wiz-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.row("wiz-lpad", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
+        v.row("wiz-steps", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            draw_step_pill(0, s.onboarding_step, "Welcome", p, ty, mut v)
+            draw_step_pill(1, s.onboarding_step, "Placement", p, ty, mut v)
+            draw_step_pill(2, s.onboarding_step, "Permissions", p, ty, mut v)
+            draw_step_pill(3, s.onboarding_step, "Try It", p, ty, mut v)
+        }
+        draw_ghost_btn("wiz-skip", p, Msg.OnboardingFinish, mut v) { mut v =>
+            v.text("wiz-skip-t", "Skip", sub_st)
+        }
+    }
+    header_divider(theme, p, "wiz-hdiv", mut v)
+
+    // Step Content
+    v.col("wiz-body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(28.0, 20.0), gap: 16.0, justify: .Center }) { mut v =>
+        if s.onboarding_step == 0 {
+            v.text("w0-t", "Welcome to Blurb", title_st)
+            v.text("w0-b", "Native macOS Clear Liquid Glass capture, privacy blur, quick notes & MCP to-do HUD — built in Blood.", body_st)
+            v.row("w0-kcs", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                draw_keycap("w0-k1", "⌥⇧S  Capture", p, ty, mut v)
+                draw_keycap("w0-k2", "⌥⇧N  Quick Note", p, ty, mut v)
+                draw_keycap("w0-k3", "⌥⇧T  Inbox", p, ty, mut v)
+            }
+            v.col("w0-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                draw_setting_row("w0-thm", "Surface theme", "Choose your look — Obsidian Garnet, Porcelain Liquid Glass, or aluminum", p, ty, mut v) { mut v =>
+                    draw_seg_track("w0-thm-t", p, mut v) { mut v =>
+                        draw_seg_item("wthm", "wt-3", "Obsidian", theme == .Obsidian, 7.0, p, ty, Msg.SetTheme { preset: .Obsidian }, mut v)
+                        draw_seg_item("wthm", "wt-4", "Porcelain", theme == .Porcelain, 7.0, p, ty, Msg.SetTheme { preset: .Porcelain }, mut v)
+                        draw_seg_item("wthm", "wt-0", "Charcoal", theme == .Charcoal, 7.0, p, ty, Msg.SetTheme { preset: .Charcoal }, mut v)
+                        draw_seg_item("wthm", "wt-1", "Stone", theme == .Stone, 7.0, p, ty, Msg.SetTheme { preset: .Stone }, mut v)
+                        draw_seg_item("wthm", "wt-2", "Clay", theme == .MatteClay, 7.0, p, ty, Msg.SetTheme { preset: .MatteClay }, mut v)
+                    }
+                }
+            }
+        } else if s.onboarding_step == 1 {
+            v.text("w1-t", "Choose your post-capture preview", title_st)
+            v.text("w1-b", "Click any option below to preview it live on your screen right now.", sub_st)
+            v.col("w1-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                draw_setting_row("w1-cui-r", "Post-capture UI", "Floating preview square (default) or Classic Notch/Pill HUD", p, ty, mut v) { mut v =>
+                    draw_seg_track("w1-cui", p, mut v) { mut v =>
+                        draw_seg_item("wcui", "wc-1", "Floating Stack", s.store.capture_ui_style == .FloatingStack, 10.0, p, ty, Msg.SetCaptureUiStyle { index: 1 }, mut v)
+                        draw_seg_item("wcui", "wc-0", "Classic HUD", s.store.capture_ui_style == .Hud, 10.0, p, ty, Msg.SetCaptureUiStyle { index: 0 }, mut v)
+                    }
+                }
+                h_seam(p, "w1-d1", mut v)
+                if s.store.capture_ui_style == .FloatingStack {
+                    draw_setting_row("w1-dk-r", "Corner dock", "Magnetic screen corner or Top Middle (also pushable on hover)", p, ty, mut v) { mut v =>
+                        draw_seg_track("w1-dk", p, mut v) { mut v =>
+                            draw_seg_item("wdk", "wd-0", "TL", s.store.pin_dock == .TopLeft, 8.0, p, ty, Msg.SetPinDock { index: 0 }, mut v)
+                            draw_seg_item("wdk", "wd-1", "Mid", s.store.pin_dock == .BelowNotch, 8.0, p, ty, Msg.SetPinDock { index: 1 }, mut v)
+                            draw_seg_item("wdk", "wd-2", "TR", s.store.pin_dock == .TopRight, 8.0, p, ty, Msg.SetPinDock { index: 2 }, mut v)
+                            draw_seg_item("wdk", "wd-3", "BL", s.store.pin_dock == .BottomLeft, 8.0, p, ty, Msg.SetPinDock { index: 3 }, mut v)
+                            draw_seg_item("wdk", "wd-4", "BR", s.store.pin_dock == .BottomRight, 8.0, p, ty, Msg.SetPinDock { index: 4 }, mut v)
+                        }
+                    }
+                    h_seam(p, "w1-d2", mut v)
+                    draw_setting_row("w1-ps-r", "Stack style", "Clean hover-only pucks or Framed header bar", p, ty, mut v) { mut v =>
+                        draw_seg_track("w1-ps", p, mut v) { mut v =>
+                            draw_seg_item("wps", "wps-0", "Clean", s.store.pin_style == .Clean, 10.0, p, ty, Msg.SetPinStyle { index: 0 }, mut v)
+                            draw_seg_item("wps", "wps-1", "Framed", s.store.pin_style == .Framed, 10.0, p, ty, Msg.SetPinStyle { index: 1 }, mut v)
+                        }
+                    }
+                } else {
+                    draw_setting_row("w1-pos-r", "HUD position", "Clear Liquid Glass capsule or hardware-fused MacBook Notch", p, ty, mut v) { mut v =>
+                        draw_seg_track("w1-pos", p, mut v) { mut v =>
+                            draw_seg_item("wpos", "wp-0", "Bottom", s.store.hud_position == .Bottom, 10.0, p, ty, Msg.SetHudPosition { index: 0 }, mut v)
+                            draw_seg_item("wpos", "wp-1", "Top", s.store.hud_position == .Top, 10.0, p, ty, Msg.SetHudPosition { index: 1 }, mut v)
+                            draw_seg_item("wpos", "wp-2", "Notch", s.store.hud_position == .Notch, 10.0, p, ty, Msg.SetHudPosition { index: 2 }, mut v)
+                        }
+                    }
+                    h_seam(p, "w1-d2", mut v)
+                    draw_setting_row("w1-den-r", "Post-capture style", "Full Standard deck or condensed Compact micro-pill / notch wings", p, ty, mut v) { mut v =>
+                        draw_seg_track("w1-den", p, mut v) { mut v =>
+                            draw_seg_item("wden", "wde-0", "Standard", s.store.hud_density == .Standard, 10.0, p, ty, Msg.SetHudDensity { index: 0 }, mut v)
+                            draw_seg_item("wden", "wde-1", "Compact", s.store.hud_density == .Compact, 10.0, p, ty, Msg.SetHudDensity { index: 1 }, mut v)
+                        }
+                    }
+                }
+                h_seam(p, "w1-d3", mut v)
+                draw_setting_row("w1-ah-r", "Auto-hide delay", "Pauses while hovering; hides automatically after timeout", p, ty, mut v) { mut v =>
+                    draw_seg_track("w1-ah", p, mut v) { mut v =>
+                        draw_seg_item("wah", "wa-3", "3s", s.store.auto_hide_secs == 3, 8.0, p, ty, Msg.SetAutoHide { secs: 3 }, mut v)
+                        draw_seg_item("wah", "wa-5", "5s", s.store.auto_hide_secs == 5, 8.0, p, ty, Msg.SetAutoHide { secs: 5 }, mut v)
+                        draw_seg_item("wah", "wa-10", "10s", s.store.auto_hide_secs == 10, 8.0, p, ty, Msg.SetAutoHide { secs: 10 }, mut v)
+                        draw_seg_item("wah", "wa-0", "Stay", s.store.auto_hide_secs == 0, 8.0, p, ty, Msg.SetAutoHide { secs: 0 }, mut v)
+                    }
+                }
+            }
+            v.row("w1-acts", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                draw_ghost_btn("w1-prev", p, Msg.ShowFloatingHud, mut v) { mut v =>
+                    icon_play(mut v, "w1-pi", 9.0, p.accent)
+                    v.text("w1-pt", "Replay Live Preview", nav_lbl)
+                }
+                draw_ghost_btn("w1-snd", p, Msg.PreviewSound, mut v) { mut v =>
+                    v.text("w1-st", "Test Shutter Sound", nav_lbl)
+                }
+            }
+        } else if s.onboarding_step == 2 {
+            v.text("w2-t", "macOS Permissions", title_st)
+            v.text("w2-b", "Only Screen Recording is needed — global shortcuts work immediately with zero Accessibility prompt.", sub_st)
+            v.col("w2-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                draw_setting_row("w2-sr-row", "1. Screen Recording (Required)", if s.perm_screen_cap { "✓ Granted — instant native ScreenCaptureKit reticle active" } else { "Required for instant high-DPI region captures" }, p, ty, mut v) { mut v =>
+                    v.button_styled("w2-sr", if s.perm_screen_cap { "✓ Granted" } else { "Allow Screen Recording" }, if s.perm_screen_cap { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE })
+                }
+                h_seam(p, "w2-sep", mut v)
+                draw_setting_row("w2-hk-row", "2. Global Shortcuts (Ready)", "⌥⇧S Capture · ⌥⇧N Quick Note · ⌥⇧T Inbox work out of the box", p, ty, mut v) { mut v =>
+                    draw_keycap("w2-hk-ok", "✓ Active", p, ty, mut v)
+                }
+            }
+        } else {
+            // Interactive Try-It Playground: post-capture hotkeys + pull-away drag demo
+            v.text("w3-t", "Pull away to drag · Press keys to act", title_st)
+            v.text("w3-b", "Grab the preview thumbnail to pull & drop into any app, or press a hotkey right after screenshotting.", sub_st)
+            v.row("w3-hk-row", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                draw_keycap("w3-k1", "N  Note", p, ty, mut v)
+                draw_keycap("w3-k2", "T  To-Do", p, ty, mut v)
+                draw_keycap("w3-k3", "C  Copy", p, ty, mut v)
+                draw_keycap("w3-k4", "A  Blur", p, ty, mut v)
+                draw_keycap("w3-k5", "P  Pin", p, ty, mut v)
+                draw_keycap("w3-k6", "1-5  Corner", p, ty, mut v)
+            }
+            let desk_st = v.style(ui.Style {
+                bg: .Some(p.panel_bot)
+                border: .Some(p.border_strong)
+                border_w: 1.0
+                radius: 12.0
+                corners: .Squircle
+                clip_children: true
+            })
+            let drop_st = v.style(ui.Style {
+                bg: .Some(p.well)
+                border: .Some(if s.wizard_drag_tested { p.accent } else { p.border_strong })
+                border_w: 1.2
+                radius: 9.0
+                corners: .Squircle
+                animate: true
+                transition: .Curve(SPRING_SNAPPY)
+            })
+            let card_demo = v.style(ui.Style {
+                bg: .Some(ui.Color.from_rgb(0x0B0C10, 0.96))
+                border: .Some(ui.Color.from_rgb(0xFFFFFF, 0.20))
+                border_w: 1.0
+                radius: 14.0
+                corners: .Squircle
+                pad: ui.Insets.all(10.0)
+            })
+            v.row("w3-desk", ui.Box { style: desk_st, w: .Fill, h: .Fixed { pt: 214.0 }, pad: ui.Insets.all(18.0), gap: 18.0, align: .Center }) { mut v =>
+                v.col("w3-card", ui.Box { style: card_demo, w: .Fixed { pt: 204.0 }, h: .Fixed { pt: 158.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    let th_st = v.style(ui.Style {
+                        bg: .Some(ui.Color.from_rgb(0x1E2336, 1.0))
+                        border: .Some(ui.Color.from_rgb(0x465278, 0.90))
+                        border_w: 1.0
+                        radius: 8.0
+                        corners: .Squircle
+                        clip_children: true
+                    })
+                    v.row("w3-th", ui.Box { style: th_st, w: .Fill, h: .Fixed { pt: 102.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.on_drag({ ev =>
+                            if ev.kind == .Start { .Some(Msg.WizardTestDrag) } else { .None }
+                        })
+                        v.image("w3-th-img", ui.Size { w: 184.0, h: 102.0 }, ui.ImageId { raw: DEMO_PREVIEW_SLOT.to_u32() })
+                    }
+                    v.row("w3-btns", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.button_styled("w3-b1", "Copy", tac_btn, Msg.WizardTestDrag)
+                        v.button_styled("w3-b2", "Note", pri_btn, Msg.WizardTestDrag)
+                        draw_ghost_btn("w3-live", p, Msg.ShowFloatingHud, mut v) { mut v =>
+                            icon_play(mut v, "w3-li", 9.0, p.accent)
+                            v.text("w3-lt", "Live", nav_lbl)
+                        }
+                    }
+                }
+                v.col("w3-drop", ui.Box { style: drop_st, w: .Fill, h: .Fixed { pt: 158.0 }, pad: ui.Insets.all(16.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+                    let drop_lbl = if s.wizard_drag_tested {
+                        "✓ Pop-off detent felt! Drag & drop works straight into Slack, Mail, Keynote & Finder."
+                    } else {
+                        "Grab the preview on the left to feel the pull-away drag — or click Live to test the real floating card."
+                    }
+                    v.text("w3-dt", drop_lbl, body_st)
+                }
+            }
+        }
+    }
+
+    // Bottom Navigation Footer
+    h_seam(p, "wiz-fdiv", mut v)
+    v.row("wiz-foot", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 56.0 }, pad: ui.Insets.xy(20.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+        if s.onboarding_step > 0 {
+            draw_ghost_btn("wiz-back", p, Msg.OnboardingBack, mut v) { mut v =>
+                icon_arrow_left(mut v, "wiz-bi", 12.0, p.text_secondary)
+                v.text("wiz-bt", "Back", nav_lbl)
+            }
+        } else {
+            v.text("wiz-brand", "Blurb $APP_VERSION", sub_st)
+        }
+        v.row("wiz-fr", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if s.onboarding_step == 3 {
+                draw_ghost_btn("wiz-cap", p, Msg.TriggerCapture, mut v) { mut v =>
+                    icon_camera(mut v, "wiz-ci", 13.0, p.text_secondary)
+                    v.text("wiz-ct", "Try Capture (⌥⇧S)", nav_lbl)
+                }
+            }
+            draw_primary_icon_btn("wiz-next", p, Msg.OnboardingNext, mut v) { mut v =>
+                let next_lbl = if s.onboarding_step < 3 { "Continue →" } else { "Start Using Blurb" }
+                v.text("wiz-nt", next_lbl, pri_lbl)
+            }
+        }
+    }
+}

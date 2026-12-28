@@ -1,0 +1,85 @@
+namespace blurb
+
+test "extracts unique normalized hashtags" {
+    let tags = extract_hashtags("Check #Rail, #EXEC-1, #rail and #hr_team!")
+    assert tags.len() == 3
+    assert tags[0] == "rail"
+    assert tags[1] == "exec-1"
+    assert tags[2] == "hr_team"
+}
+
+test "store json roundtrip preserves settings and items" {
+    let store = StoreData {
+        hud_position: .Notch
+        hud_density: .Compact
+        theme: "clay"
+        font: .SfMono
+        auto_hide_secs: 10
+        auto_copy: false
+        retention_days: 30
+    }
+    let _ = store.add_item(
+        "Verify corridor #rail",
+        ["exec"],
+        .Some("Chrome"),
+        .Some("/tmp/a.png"),
+        .Some("/tmp/a-raw.png"),
+        800,
+        600,
+        true,
+        1_700_000_000,
+    )
+    let encoded = std.json.encode(store)
+    let round = std.json.decode<StoreData>(encoded)?
+    assert round.hud_position == .Notch
+    assert round.hud_density == .Compact
+    assert round.theme == "clay"
+    assert round.font == .SfMono
+    assert round.auto_hide_secs == 10
+    assert !round.auto_copy
+    assert round.retention_days == 30
+    assert round.items.len() == 1
+    assert round.items[0].tags.len() == 2
+    assert round.items[0].tags[0] == "rail"
+    assert round.items[0].tags[1] == "exec"
+}
+
+test "take_expired_at prunes only old items" {
+    let store = StoreData { retention_days: 7 }
+    let now: u64 = 10_000_000
+    let _ = store.add_item("old", [], .None, .None, .None, 0, 0, true, now - 8 * 86_400)
+    let _ = store.add_item("fresh", [], .None, .None, .None, 0, 0, true, now - 2 * 86_400)
+
+    let expired = store.take_expired_at(now)
+    assert expired.len() == 1
+    assert expired[0].blurb == "old"
+    assert store.items.len() == 1
+    assert store.items[0].blurb == "fresh"
+}
+
+test "retention zero never prunes" {
+    let store = StoreData { retention_days: 0 }
+    let _ = store.add_item("old", [], .None, .None, .None, 0, 0, true, 1)
+    let expired = store.take_expired_at(999_999_999)
+    assert expired.is_empty()
+    assert store.items.len() == 1
+}
+
+test "computes macbook notch geometry from auxiliary areas" {
+    let geom = NotchGeometry.from_macos_areas(32.0, .Some(660.0), .Some(852.0))
+    assert geom.has_hardware_notch
+    assert geom.width == 192.0
+    assert geom.height == 32.0
+
+    let fallback = NotchGeometry.from_macos_areas(0.0, .None, .None)
+    assert !fallback.has_hardware_notch
+    assert fallback.width == 192.0
+    assert fallback.height == 32.0
+}
+
+test "formats shortcuts in Apple HIG order" {
+    assert format_shortcut_keycaps("alt+shift+s") == "⌥⇧S"
+    assert format_shortcut_keycaps("super+shift+4") == "⇧⌘4"
+    assert format_shortcut_keycaps("ctrl+alt+space") == "⌃⌥Space"
+    assert format_shortcut_keycaps("n") == "N"
+}

@@ -1,0 +1,671 @@
+namespace blurb
+
+// Pure domain models and JSON serialization for Blurb.
+// Zero filesystem or UI dependencies — all persistence and OS integration
+// live in storage.blood, cli.blood, and app_ui.blood.
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum ToolKind {
+    Arrow
+    Rect
+    Blur
+    Highlight
+}
+
+pub fn ToolKind.as_str(k: ToolKind) -> str {
+    match k {
+        .Arrow => "arrow"
+        .Rect => "rect"
+        .Blur => "blur"
+        .Highlight => "highlight"
+    }
+}
+
+pub fn ToolKind.from_str(s: str) -> ToolKind {
+    match s {
+        "rect" => .Rect
+        "blur" => .Blur
+        "highlight" => .Highlight
+        _ => .Arrow
+    }
+}
+
+pub fn ToolKind.label(k: ToolKind) -> str {
+    match k {
+        .Arrow => "Arrow"
+        .Rect => "Box"
+        .Blur => "Blur"
+        .Highlight => "Highlight"
+    }
+}
+
+// Normalized annotation geometry in [0.0, 1.0] relative to screenshot dimensions.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Annotation {
+    pub kind: ToolKind = .Arrow
+    pub x0: f32 = 0.0
+    pub y0: f32 = 0.0
+    pub x1: f32 = 0.0
+    pub y1: f32 = 0.0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CaptureItem {
+    pub id: u64 = 0
+    pub blurb: str = ""
+    pub is_todo: bool = true
+    pub done: bool = false
+    pub tags: Vec<str> = []
+    pub created_unix: u64 = 0
+    pub source_app: Option<str> = .None
+    pub image_path: Option<str> = .None
+    pub raw_image_path: Option<str> = .None
+    pub image_width: u32 = 0
+    pub image_height: u32 = 0
+    pub annotations: Vec<Annotation> = []
+    pub agent_notes: Option<str> = .None
+}
+
+pub fn CaptureItem.has_image(item: CaptureItem) -> bool {
+    match item.image_path {
+        .Some(p) => !p.is_empty()
+        .None => false
+    }
+}
+
+pub fn CaptureItem.display_title(item: CaptureItem) -> str {
+    let trimmed = item.blurb.trim()
+    if !trimmed.is_empty() {
+        return trimmed
+    }
+    if item.has_image() {
+        if item.source_app is .Some(app) && !app.is_empty() {
+            return "Screenshot from $app (${item.image_width}x${item.image_height})"
+        }
+        return "Screenshot (${item.image_width}x${item.image_height})"
+    }
+    "Note #${item.id}"
+}
+
+pub fn CaptureItem.relative_time_at(item: CaptureItem, now: u64) -> str {
+    let diff = if now > item.created_unix { now - item.created_unix } else { 0 }
+    if diff < 60 {
+        "just now"
+    } else if diff < 3600 {
+        "${diff / 60}m ago"
+    } else if diff < 86_400 {
+        "${diff / 3600}h ago"
+    } else {
+        "${diff / 86_400}d ago"
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum HudPosition {
+    Bottom
+    Top
+    Notch
+}
+
+pub fn HudPosition.next(p: HudPosition) -> HudPosition {
+    match p {
+        .Bottom => .Top
+        .Top => .Notch
+        .Notch => .Bottom
+    }
+}
+
+pub fn HudPosition.as_str(p: HudPosition) -> str {
+    match p {
+        .Bottom => "bottom"
+        .Top => "top"
+        .Notch => "notch"
+    }
+}
+
+pub fn HudPosition.from_str(s: str) -> HudPosition {
+    match s {
+        "top" => .Top
+        "notch" => .Notch
+        _ => .Bottom
+    }
+}
+
+pub fn HudPosition.label(p: HudPosition) -> str {
+    match p {
+        .Bottom => "Bottom"
+        .Top => "Top"
+        .Notch => "Notch"
+    }
+}
+
+pub fn HudPosition.index(p: HudPosition) -> u64 {
+    match p {
+        .Bottom => 0
+        .Top => 1
+        .Notch => 2
+    }
+}
+
+pub fn HudPosition.from_index(i: u64) -> HudPosition {
+    match i {
+        1 => .Top
+        2 => .Notch
+        _ => .Bottom
+    }
+}
+
+// Measured physical MacBook camera-housing dimensions in logical points.
+@derive(Copy, Eq, Show, std.Json)
+pub struct NotchGeometry {
+    pub width: f32 = 192.0
+    pub height: f32 = 32.0
+    pub has_hardware_notch: bool = false
+}
+
+pub fn NotchGeometry.from_macos_areas(
+    safe_top: f32,
+    aux_left_end: Option<f32>,
+    aux_right_start: Option<f32>,
+) -> NotchGeometry {
+    let has_hw = safe_top > 4.0 && aux_left_end.is_some() && aux_right_start.is_some()
+    let raw_w = match (aux_left_end, aux_right_start) {
+        (.Some(l_end), .Some(r_start)) => r_start - l_end
+        _ => 192.0
+    }
+    let width = if raw_w < 160.0 { 160.0 } else if raw_w > 240.0 { 240.0 } else { raw_w }
+    let height = if safe_top > 4.0 {
+        if safe_top < 28.0 { 28.0 } else if safe_top > 44.0 { 44.0 } else { safe_top }
+    } else {
+        32.0
+    }
+    NotchGeometry { width, height, has_hardware_notch: has_hw }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum HudDensity {
+    Standard
+    Compact
+}
+
+pub fn HudDensity.label(d: HudDensity) -> str {
+    match d {
+        .Standard => "Standard"
+        .Compact => "Compact"
+    }
+}
+
+pub fn HudDensity.index(d: HudDensity) -> u64 {
+    match d {
+        .Standard => 0
+        .Compact => 1
+    }
+}
+
+pub fn HudDensity.from_index(i: u64) -> HudDensity {
+    if i == 1 { .Compact } else { .Standard }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum HudFinish {
+    Clean
+    LiquidGlassPrism
+    TitaniumAfterburner
+    MetallicCaustic
+}
+
+pub fn HudFinish.label(f: HudFinish) -> str {
+    match f {
+        .Clean => "Clean"
+        .LiquidGlassPrism => "Liquid Glass + Prism"
+        .TitaniumAfterburner => "Titanium Afterburner"
+        .MetallicCaustic => "Metallic Caustic"
+    }
+}
+
+pub fn HudFinish.short_label(f: HudFinish) -> str {
+    match f {
+        .Clean => "Clean"
+        .LiquidGlassPrism => "Liquid Glass"
+        .TitaniumAfterburner => "Afterburner"
+        .MetallicCaustic => "Caustic"
+    }
+}
+
+pub fn HudFinish.index(f: HudFinish) -> u64 {
+    match f {
+        .Clean => 0
+        .LiquidGlassPrism => 1
+        .TitaniumAfterburner => 2
+        .MetallicCaustic => 3
+    }
+}
+
+pub fn HudFinish.from_index(i: u64) -> HudFinish {
+    match i {
+        1 => .LiquidGlassPrism
+        2 => .TitaniumAfterburner
+        3 => .MetallicCaustic
+        _ => .Clean
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum FontPreset {
+    GeistSf
+    SfMono
+    Geist
+    GeistMono
+}
+
+pub fn FontPreset.label(f: FontPreset) -> str {
+    match f {
+        .GeistSf => "Geist + SF"
+        .SfMono => "SF Mono"
+        .Geist => "Geist"
+        .GeistMono => "Geist Mono"
+    }
+}
+
+pub fn FontPreset.index(f: FontPreset) -> u64 {
+    match f {
+        .GeistSf => 0
+        .SfMono => 1
+        .Geist => 2
+        .GeistMono => 3
+    }
+}
+
+pub fn FontPreset.from_index(i: u64) -> FontPreset {
+    match i {
+        1 => .SfMono
+        2 => .Geist
+        3 => .GeistMono
+        _ => .GeistSf
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum BindSlot {
+    Capture
+    QuickNote
+    ToggleInbox
+    HudNote
+    HudTodo
+    HudAnnotate
+    HudPin
+}
+
+pub fn BindSlot.is_global(s: BindSlot) -> bool {
+    match s {
+        .Capture | .QuickNote | .ToggleInbox => true
+        _ => false
+    }
+}
+
+pub fn BindSlot.label(s: BindSlot) -> str {
+    match s {
+        .Capture => "Capture screen region"
+        .QuickNote => "Quick note"
+        .ToggleInbox => "Toggle inbox window"
+        .HudNote => "Attach note to latest capture"
+        .HudTodo => "Add latest capture to To-Dos"
+        .HudAnnotate => "Annotate or blur latest capture"
+        .HudPin => "Pin latest capture floating on screen"
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Keybinds {
+    pub capture: str = "alt+shift+s"
+    pub quick_note: str = "alt+shift+n"
+    pub toggle_inbox: str = "alt+shift+t"
+    pub hud_note: str = "n"
+    pub hud_todo: str = "t"
+    pub hud_annotate: str = "a"
+    pub hud_pin: str = "p"
+}
+
+pub fn Keybinds.get(kb: Keybinds, slot: BindSlot) -> str {
+    match slot {
+        .Capture => kb.capture.clone()
+        .QuickNote => kb.quick_note.clone()
+        .ToggleInbox => kb.toggle_inbox.clone()
+        .HudNote => kb.hud_note.clone()
+        .HudTodo => kb.hud_todo.clone()
+        .HudAnnotate => kb.hud_annotate.clone()
+        .HudPin => kb.hud_pin.clone()
+    }
+}
+
+pub fn Keybinds.display(kb: Keybinds, slot: BindSlot) -> str {
+    format_shortcut_keycaps(kb.get(slot))
+}
+
+pub fn Keybinds.set(mut kb: Keybinds, slot: BindSlot, value: str) {
+    let v = value.clone()
+    match slot {
+        .Capture => kb.capture = move v
+        .QuickNote => kb.quick_note = move v
+        .ToggleInbox => kb.toggle_inbox = move v
+        .HudNote => kb.hud_note = move v
+        .HudTodo => kb.hud_todo = move v
+        .HudAnnotate => kb.hud_annotate = move v
+        .HudPin => kb.hud_pin = move v
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65 && ch <= 90 {
+            b.push_byte(ch + 32)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() ?? ""
+}
+
+priv fn ascii_upper(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 97 && ch <= 122 {
+            b.push_byte(ch - 32)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() ?? ""
+}
+
+// Formats a canonical accelerator ("alt+shift+s", "super+shift+4", "n")
+// into Apple HIG keycap glyphs in canonical modifier order (Ctrl Opt Shift Cmd).
+pub fn format_shortcut_keycaps(accel: str) -> str {
+    let ctrl = false
+    let alt = false
+    let shift = false
+    let cmd = false
+    let key_part = ""
+
+    let parts = accel.split("+")
+    for raw in parts {
+        let p = ascii_lower(raw.trim())
+        match p {
+            "ctrl" | "control" => ctrl = true
+            "alt" | "opt" | "option" => alt = true
+            "shift" => shift = true
+            "super" | "cmd" | "command" | "meta" | "logo" | "mod" => cmd = true
+            "space" | "spacebar" => key_part = "Space"
+            "enter" | "return" => key_part = "↩"
+            "tab" => key_part = "⇥"
+            "backspace" => key_part = "⌫"
+            "delete" => key_part = "⌦"
+            "escape" | "esc" => key_part = "Esc"
+            "up" => key_part = "↑"
+            "down" => key_part = "↓"
+            "left" => key_part = "←"
+            "right" => key_part = "→"
+            "comma" => key_part = ","
+            "period" => key_part = "."
+            "slash" => key_part = "/"
+            "minus" => key_part = "-"
+            "equal" | "plus" => key_part = "="
+            _ => {
+                if !p.is_empty() {
+                    key_part = ascii_upper(p)
+                }
+            }
+        }
+    }
+
+    let out = ""
+    if ctrl { out.push("⌃") }
+    if alt { out.push("⌥") }
+    if shift { out.push("⇧") }
+    if cmd { out.push("⌘") }
+    out.push(key_part)
+    out
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StoreData {
+    pub version: u64 = 1
+    pub next_id: u64 = 1
+    pub hud_position: HudPosition = .Bottom
+    pub hud_density: HudDensity = .Standard
+    pub hud_finish: HudFinish = .Clean
+    pub capture_ui_style: CaptureUiStyle = .FloatingStack
+    pub pin_dock: PinDock = .BottomRight
+    pub pin_style: PinStyle = .Clean
+    pub theme: str = "charcoal"
+    pub font: FontPreset = .GeistSf
+    pub auto_hide_secs: u64 = 5
+    pub auto_copy: bool = true
+    pub haptics_enabled: bool = true
+    pub sound_enabled: bool = true
+    pub sound_volume: u8 = 75
+    pub sound_profile: SoundProfile = .Classic
+    pub experimental_pin: bool = false
+    pub show_in_dock: bool = true
+    pub retention_days: u64 = 7
+    pub onboarding_done: bool = false
+    pub keybinds: Keybinds = Keybinds {}
+    pub items: Vec<CaptureItem> = []
+}
+
+pub fn StoreData.open_count(s: StoreData) -> u64 {
+    let n: u64 = 0
+    for item in s.items {
+        if item.is_todo && !item.done {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn StoreData.done_count(s: StoreData) -> u64 {
+    let n: u64 = 0
+    for item in s.items {
+        if item.is_todo && item.done {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn StoreData.snaps_count(s: StoreData) -> u64 {
+    let n: u64 = 0
+    for item in s.items {
+        if item.has_image() {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn StoreData.take_expired_at(mut s: StoreData, now: u64) -> Vec<CaptureItem> {
+    if s.retention_days == 0 {
+        return []
+    }
+    let max_age_secs = s.retention_days * 86_400
+    let kept: Vec<CaptureItem> = []
+    let expired: Vec<CaptureItem> = []
+    for item in s.items {
+        let age = if now > item.created_unix { now - item.created_unix } else { 0 }
+        if item.created_unix > 0 && age > max_age_secs {
+            expired.push(item.clone())
+        } else {
+            kept.push(item.clone())
+        }
+    }
+    s.items = move kept
+    move expired
+}
+
+priv fn vec_contains_str(xs: Vec<str>, needle: str) -> bool {
+    for x in xs {
+        if x == needle {
+            return true
+        }
+    }
+    false
+}
+
+pub fn StoreData.add_item(
+    mut s: StoreData,
+    blurb: str,
+    extra_tags: Vec<str>,
+    source_app: Option<str>,
+    image_path: Option<str>,
+    raw_image_path: Option<str>,
+    image_width: u32,
+    image_height: u32,
+    is_todo: bool,
+    created_unix: u64,
+) -> CaptureItem {
+    let id = if s.next_id > 0 { s.next_id } else { 1 }
+    s.next_id = id + 1
+    let tags = extract_hashtags(blurb)
+    for t in extra_tags {
+        let clean = strip_leading_hash(ascii_lower(t.trim()))
+        if !clean.is_empty() && !vec_contains_str(tags, clean) {
+            tags.push(clean)
+        }
+    }
+    let item = CaptureItem {
+        id
+        blurb: blurb.trim()
+        is_todo
+        done: false
+        tags
+        created_unix
+        source_app: source_app.clone()
+        image_path: image_path.clone()
+        raw_image_path: raw_image_path.clone()
+        image_width
+        image_height
+    }
+    let next_items: Vec<CaptureItem> = [item.clone()]
+    for existing in s.items {
+        next_items.push(existing.clone())
+    }
+    s.items = move next_items
+    move item
+}
+
+pub fn StoreData.toggle_done(mut s: StoreData, id: u64) -> bool {
+    for i in 0..s.items.len() {
+        if s.items[i].id == id {
+            s.items[i].done = !s.items[i].done
+            return true
+        }
+    }
+    false
+}
+
+pub fn StoreData.set_done(mut s: StoreData, id: u64, done: bool) -> bool {
+    for i in 0..s.items.len() {
+        if s.items[i].id == id {
+            s.items[i].done = done
+            return true
+        }
+    }
+    false
+}
+
+pub fn StoreData.remove_item(mut s: StoreData, id: u64) -> bool {
+    let kept: Vec<CaptureItem> = []
+    let removed = false
+    for item in s.items {
+        if item.id == id {
+            removed = true
+        } else {
+            kept.push(item.clone())
+        }
+    }
+    s.items = move kept
+    removed
+}
+
+pub fn StoreData.promote_to_todo(mut s: StoreData, id: u64) -> bool {
+    for i in 0..s.items.len() {
+        if s.items[i].id == id {
+            s.items[i].is_todo = true
+            s.items[i].done = false
+            return true
+        }
+    }
+    false
+}
+
+pub fn StoreData.clear_completed(mut s: StoreData) -> u64 {
+    let kept: Vec<CaptureItem> = []
+    let removed: u64 = 0
+    for item in s.items {
+        if item.is_todo && item.done {
+            removed += 1
+        } else {
+            kept.push(item.clone())
+        }
+    }
+    s.items = move kept
+    removed
+}
+
+priv fn strip_leading_hash(s: str) -> str {
+    if s.starts_with("#") {
+        s[1..s.len()].clone()
+    } else {
+        s.clone()
+    }
+}
+
+priv fn is_tag_byte(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 95
+}
+
+pub fn extract_hashtags(text: str) -> Vec<str> {
+    let tags: Vec<str> = []
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        // Skip whitespace
+        while i < n && (text.byte(i) == 32 || text.byte(i) == 9 || text.byte(i) == 10 || text.byte(i) == 13) {
+            i += 1
+        }
+        let start = i
+        while i < n && text.byte(i) != 32 && text.byte(i) != 9 && text.byte(i) != 10 && text.byte(i) != 13 {
+            i += 1
+        }
+        if start < i && text.byte(start) == 35 {
+            let b = std.bytes.Bytes.new()
+            let j = start + 1
+            while j < i && is_tag_byte(text.byte(j)) {
+                let ch = text.byte(j)
+                if ch >= 65 && ch <= 90 {
+                    b.push_byte(ch + 32)
+                } else {
+                    b.push_byte(ch)
+                }
+                j += 1
+            }
+            let clean = b.to_str() ?? ""
+            if !clean.is_empty() && !vec_contains_str(tags, clean) {
+                tags.push(clean)
+            }
+        }
+    }
+    move tags
+}
+
+pub fn unix_now() -> u64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns > 0 {
+        (ns / 1_000_000_000).to_u64()
+    } else {
+        0
+    }
+}

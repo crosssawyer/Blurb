@@ -1,0 +1,104 @@
+namespace blurb
+
+test "ui reducer adds notes, toggles done, switches theme/finish and deletes" {
+    let state = AppState.initial(StoreData { onboarding_done: true }, 1_700_000_000, "/tmp/blurb")
+    assert state.page == .Inbox
+    state.draft = "Polish notch bezel #ui #blood"
+    reduce(mut state, Msg.SubmitNote)
+    assert state.store.items.len() == 1
+    assert state.draft.is_empty()
+    assert state.store.open_count() == 1
+    assert state.store.items[0].tags.len() == 2
+
+    let id = state.store.items[0].id
+    reduce(mut state, Msg.ToggleDone { id })
+    assert state.store.open_count() == 0
+    assert state.store.done_count() == 1
+
+    reduce(mut state, Msg.SetTheme { preset: .Stone })
+    assert state.store.theme == "stone"
+    reduce(mut state, Msg.SetTheme { preset: .MatteClay })
+    assert state.store.theme == "clay"
+
+    let prev_gen = state.hud_reveal_gen
+    reduce(mut state, Msg.SetHudFinish { finish: .LiquidGlassPrism })
+    assert state.store.hud_finish == .LiquidGlassPrism
+    assert state.hud_reveal_gen == prev_gen + 1
+
+    reduce(mut state, Msg.SetHudPosition { index: 2 })
+    assert state.store.hud_position == .Notch
+    assert state.floating_hud_open
+    assert state.hud_reveal_gen == prev_gen + 2
+
+    reduce(mut state, Msg.ToggleInboxSearch)
+    assert state.inbox_search_open
+    reduce(mut state, Msg.InboxSearchChange { value: "#blood" })
+    assert state.inbox_search == "#blood"
+    reduce(mut state, Msg.HandleEscape)
+    assert !state.inbox_search_open
+    assert state.inbox_search.is_empty()
+
+    reduce(mut state, Msg.ClearCompleted)
+    assert state.store.items.is_empty()
+}
+
+test "v1.0.0 Floating Stack, PinDock, PinStyle, SoundProfile & Onboarding" {
+    assert APP_VERSION == "v1.0.0"
+    let state = AppState.initial(StoreData {}, 1_700_000_000, "/tmp/blurb")
+    assert state.page == .Onboarding
+    reduce(mut state, Msg.OnboardingNext)
+    assert state.onboarding_step == 1
+    reduce(mut state, Msg.OnboardingFinish)
+    assert state.store.onboarding_done
+    assert state.page == .Inbox
+
+    reduce(mut state, Msg.SetCaptureUiStyle { index: 1 })
+    assert state.store.capture_ui_style == .FloatingStack
+    reduce(mut state, Msg.SetPinDock { index: 4 })
+    assert state.store.pin_dock == .BottomRight
+    reduce(mut state, Msg.SetPinStyle { index: 1 })
+    assert state.store.pin_style == .Framed
+    reduce(mut state, Msg.SetSoundProfile { index: 2 })
+    assert state.store.sound_profile == .Creamy
+
+    reduce(mut state, Msg.PinItem { id: 10 })
+    reduce(mut state, Msg.PinItem { id: 11 })
+    assert state.pin_stack.open
+    assert state.pin_stack.item_ids.len() == 2
+    assert state.pin_stack.selected_idx == 0
+    reduce(mut state, Msg.CyclePinStack)
+    assert state.pin_stack.selected_idx == 1
+    reduce(mut state, Msg.ClosePinStack)
+    assert !state.pin_stack.open
+}
+
+test "procedural sound synthesis produces non-empty PCM across all 4 packs" {
+    for i in 0..4 {
+        let prof = SoundProfile.from_index(i)
+        let pcm = synthesize_cue(.Shutter, prof, 75u8)
+        assert pcm.len() > 1000
+    }
+    let muted = synthesize_cue(.Shutter, .Classic, 0u8)
+    assert muted.is_empty()
+}
+
+test "parse_mac_accelerator decodes default global hotkeys" {
+    let (kc, mods) = parse_mac_accelerator("alt+shift+s")
+    assert kc == 1
+    assert mods == 5
+    let (kc2, mods2) = parse_mac_accelerator("cmd+shift+n")
+    assert kc2 == 45
+    assert mods2 == 9
+}
+
+test "png_dimensions parses valid IHDR header" {
+    let hdr: Vec<u8> = [
+        0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8,
+        0x00u8, 0x00u8, 0x00u8, 0x0Du8, 0x49u8, 0x48u8, 0x44u8, 0x52u8,
+        0x00u8, 0x00u8, 0x05u8, 0x00u8, // width = 1280
+        0x00u8, 0x00u8, 0x02u8, 0xD0u8, // height = 720
+    ]
+    let (w, h) = png_dimensions(hdr)
+    assert w == 1280
+    assert h == 720
+}

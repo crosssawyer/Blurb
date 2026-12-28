@@ -1,0 +1,158 @@
+namespace blurb
+
+// Stdio JSON-RPC 2.0 MCP server (`blurb mcp`) for AI coding agents.
+// Full tool execution: `list_blurbs`, `add_blurb`, `complete_blurb`, `delete_blurb`, `notify_hud`.
+
+@derive(std.Json)
+priv struct McpToolArgs {
+    pub status: Option<str> = .None
+    pub tag: Option<str> = .None
+    pub text: Option<str> = .None
+    pub id: Option<u64> = .None
+    pub message: Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct McpCallParams {
+    pub name: str = ""
+    pub arguments: McpToolArgs = McpToolArgs {}
+}
+
+@derive(std.Json)
+priv struct McpReq {
+    pub id: Option<u64> = .None
+    pub method: str = ""
+    pub params: Option<McpCallParams> = .None
+}
+
+priv fn mcp_write_line(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out("$s\n")? } catch { std.sys.IoError { .. } => () }
+}
+
+priv fn json_esc(s: str) -> str {
+    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "")
+}
+
+priv fn mcp_tools_json() -> str {
+    "{\"tools\":[{\"name\":\"list_blurbs\",\"description\":\"List Blurb to-dos and screenshot captures\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\",\"enum\":[\"open\",\"done\",\"snaps\",\"all\"]},\"tag\":{\"type\":\"string\"}}}},{\"name\":\"add_blurb\",\"description\":\"Add a new quick note or to-do with optional #tags\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}},{\"name\":\"complete_blurb\",\"description\":\"Mark a Blurb to-do item complete by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"delete_blurb\",\"description\":\"Delete a Blurb item by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"notify_hud\",\"description\":\"Pulse the running Blurb HUD with a toast notification\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}}]}"
+}
+
+priv fn mcp_exec_tool(params: McpCallParams) -> str needs {
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Clock,
+    blurb_host.IpcHost,
+} {
+    let args = params.arguments
+    if params.name == "list_blurbs" {
+        let store = load_store()
+        let status = args.status ?? "open"
+        let filter_tag = args.tag ?? ""
+        let matched: Vec<CaptureItem> = []
+        for item in store.items {
+            let status_ok = match status {
+                "done" => item.is_todo && item.done
+                "snaps" => item.has_image()
+                "all" => true
+                _ => item.is_todo && !item.done
+            }
+            let tag_ok = if filter_tag.is_empty() {
+                true
+            } else {
+                let found = false
+                for t in item.tags {
+                    if t == filter_tag { found = true }
+                }
+                found
+            }
+            if status_ok && tag_ok {
+                matched.push(item.clone())
+            }
+        }
+        return std.json.encode(matched)
+    }
+    if params.name == "add_blurb" {
+        let txt = (args.text ?? "").trim()
+        if txt.is_empty() {
+            return "{\"error\":\"text is required\"}"
+        }
+        let store = load_store()
+        let item = store.add_item(txt.clone(), [], .Some("MCP"), .None, .None, 0, 0, true, unix_now())
+        let _ = try { save_store(store)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = send_ipc("reload")
+        let _ = send_ipc("notify Added #${item.id}: $txt")
+        return std.json.encode(item)
+    }
+    if params.name == "complete_blurb" {
+        let id = args.id ?? 0
+        let store = load_store()
+        if store.set_done(id, true) {
+            let _ = try { save_store(store)?; true } catch { std.sys.IoError { .. } => false }
+            let _ = send_ipc("reload")
+            return "{\"ok\":true,\"id\":$id}"
+        }
+        return "{\"ok\":false,\"error\":\"not found\"}"
+    }
+    if params.name == "delete_blurb" {
+        let id = args.id ?? 0
+        let store = load_store()
+        if store.remove_item(id) {
+            let _ = try { save_store(store)?; true } catch { std.sys.IoError { .. } => false }
+            let _ = send_ipc("reload")
+            return "{\"ok\":true,\"id\":$id}"
+        }
+        return "{\"ok\":false,\"error\":\"not found\"}"
+    }
+    if params.name == "notify_hud" {
+        let msg = (args.message ?? "").trim()
+        if !msg.is_empty() {
+            let _ = send_ipc("notify $msg")
+        }
+        return "{\"ok\":true}"
+    }
+    "{\"error\":\"unknown tool: ${params.name}\"}"
+}
+
+pub fn run_mcp_server() -> u8 needs {
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Clock,
+    std.sys.Stdio,
+    blurb_host.IpcHost,
+} {
+    let reader = std.io.StdinLineReader.new(.{})
+    while true {
+        let line_opt: Option<str> = try {
+            reader.next_line()?
+        } catch {
+            _ => .None
+        }
+        let line = match line_opt {
+            .Some(l) => l.trim()
+            .None => break
+        }
+        if line.is_empty() {
+            continue
+        }
+        let req = std.json.decode<McpReq>(line) ?? McpReq {}
+        let id_str = match req.id {
+            .Some(n) => "$n"
+            .None => "null"
+        }
+        if req.method == "initialize" {
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":$id_str,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"blurb\",\"version\":\"$APP_VERSION\"}}}")
+        } else if req.method == "tools/list" {
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":$id_str,\"result\":${mcp_tools_json()}}")
+        } else if req.method == "tools/call" {
+            let result_txt = match req.params {
+                .Some(p) => mcp_exec_tool(p)
+                .None => "{\"error\":\"missing params\"}"
+            }
+            let escaped = json_esc(result_txt)
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":$id_str,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"$escaped\"}]}}")
+        } else if req.id is .Some(_) {
+            mcp_write_line("{\"jsonrpc\":\"2.0\",\"id\":$id_str,\"result\":{}}")
+        }
+    }
+    0
+}

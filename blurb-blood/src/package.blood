@@ -1,0 +1,20 @@
+/// `blurb`: Pure cross-platform core and GPU UI for Blurb Blood.
+/// Single `blurb` namespace; `src/*.blood` glob crosses subdirectories.
+Package {
+    name: "blurb"
+    caps: [.Fs, .Clock, .Env, .Stdio, .Process]
+    test_caps: [.Fs, .Clock, .Env, .Stdio, .Process]
+    deps: [
+        Dep { name: "blurb_host", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "motion" }
+        Dep { name: "color" }
+        Dep { name: "image" }
+    ]
+    batches: [
+        Batch { name: "blurb", include: ["src/*.blood"], exclude: ["src/*_tests.blood"] }
+        Batch { name: "blurb-tests", marks: [.Leaf], include: ["src/*_tests.blood"] }
+    ]
+}

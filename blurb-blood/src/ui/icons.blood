@@ -1,0 +1,316 @@
+namespace blurb
+
+// GPU-antialiased vector icons & MacBook concave notch bezel ears drawn with ui.canvas.Ctx.
+
+priv fn stroke(ink: ui.Color, width: f32) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width, ink, caps: 1u32 }
+}
+
+pub fn icon_plus<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.5)
+        let mid = size * 0.5
+        let pad = size * 0.18
+        c.line(ui.canvas.Pt.new(pad, mid), ui.canvas.Pt.new(size - pad, mid), st)
+        c.line(ui.canvas.Pt.new(mid, pad), ui.canvas.Pt.new(mid, size - pad), st)
+    }
+}
+
+pub fn icon_close<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.5)
+        let p = size * 0.22
+        let q = size * 0.78
+        c.line(ui.canvas.Pt.new(p, p), ui.canvas.Pt.new(q, q), st)
+        c.line(ui.canvas.Pt.new(q, p), ui.canvas.Pt.new(p, q), st)
+    }
+}
+
+pub fn icon_check<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.8)
+        let p0 = ui.canvas.Pt.new(size * 0.18, size * 0.54)
+        let p1 = ui.canvas.Pt.new(size * 0.42, size * 0.78)
+        let p2 = ui.canvas.Pt.new(size * 0.84, size * 0.24)
+        c.line(p0, p1, st)
+        c.line(p1, p2, st)
+    }
+}
+
+pub fn icon_copy<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.3)
+        // Front square
+        let fl = size * 0.34
+        let ft = size * 0.34
+        let fr = size * 0.86
+        let fb = size * 0.86
+        c.line(ui.canvas.Pt.new(fl, ft), ui.canvas.Pt.new(fr, ft), st)
+        c.line(ui.canvas.Pt.new(fr, ft), ui.canvas.Pt.new(fr, fb), st)
+        c.line(ui.canvas.Pt.new(fr, fb), ui.canvas.Pt.new(fl, fb), st)
+        c.line(ui.canvas.Pt.new(fl, fb), ui.canvas.Pt.new(fl, ft), st)
+        // Back overlapping top-left corner
+        let bl = size * 0.14
+        let bt = size * 0.14
+        let br = size * 0.66
+        let bb = size * 0.66
+        c.line(ui.canvas.Pt.new(bl, bt), ui.canvas.Pt.new(br, bt), st)
+        c.line(ui.canvas.Pt.new(bl, bt), ui.canvas.Pt.new(bl, bb), st)
+        c.line(ui.canvas.Pt.new(bl, bb), ui.canvas.Pt.new(fl, bb), st)
+        c.line(ui.canvas.Pt.new(br, bt), ui.canvas.Pt.new(br, ft), st)
+    }
+}
+
+pub fn icon_pencil<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.35)
+        c.line(ui.canvas.Pt.new(size * 0.20, size * 0.80), ui.canvas.Pt.new(size * 0.72, size * 0.28), st)
+        c.line(ui.canvas.Pt.new(size * 0.72, size * 0.28), ui.canvas.Pt.new(size * 0.84, size * 0.40), st)
+        c.line(ui.canvas.Pt.new(size * 0.84, size * 0.40), ui.canvas.Pt.new(size * 0.32, size * 0.86), st)
+        c.line(ui.canvas.Pt.new(size * 0.32, size * 0.86), ui.canvas.Pt.new(size * 0.16, size * 0.86), st)
+        c.line(ui.canvas.Pt.new(size * 0.16, size * 0.86), ui.canvas.Pt.new(size * 0.20, size * 0.80), st)
+    }
+}
+
+pub fn icon_play<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        c.tri_solid(
+            ui.canvas.Pt.new(size * 0.24, size * 0.16),
+            ui.canvas.Pt.new(size * 0.84, size * 0.50),
+            ui.canvas.Pt.new(size * 0.24, size * 0.84),
+            ink,
+            0u32,
+        )
+    }
+}
+
+pub fn icon_camera<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        let l = size * 0.12
+        let r = size * 0.88
+        let t = size * 0.28
+        let b = size * 0.82
+        c.line(ui.canvas.Pt.new(l, t), ui.canvas.Pt.new(r, t), st)
+        c.line(ui.canvas.Pt.new(r, t), ui.canvas.Pt.new(r, b), st)
+        c.line(ui.canvas.Pt.new(r, b), ui.canvas.Pt.new(l, b), st)
+        c.line(ui.canvas.Pt.new(l, b), ui.canvas.Pt.new(l, t), st)
+        c.line(ui.canvas.Pt.new(size * 0.34, t), ui.canvas.Pt.new(size * 0.42, size * 0.16), st)
+        c.line(ui.canvas.Pt.new(size * 0.42, size * 0.16), ui.canvas.Pt.new(size * 0.58, size * 0.16), st)
+        c.line(ui.canvas.Pt.new(size * 0.58, size * 0.16), ui.canvas.Pt.new(size * 0.66, t), st)
+        c.arc(ui.canvas.Pt.new(size * 0.5, size * 0.55), size * 0.16, 0.0, 6.283185, st)
+    }
+}
+
+pub fn icon_sliders<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        let y1 = size * 0.26
+        let y2 = size * 0.50
+        let y3 = size * 0.74
+        c.line(ui.canvas.Pt.new(size * 0.14, y1), ui.canvas.Pt.new(size * 0.86, y1), st)
+        c.line(ui.canvas.Pt.new(size * 0.14, y2), ui.canvas.Pt.new(size * 0.86, y2), st)
+        c.line(ui.canvas.Pt.new(size * 0.14, y3), ui.canvas.Pt.new(size * 0.86, y3), st)
+        c.arc(ui.canvas.Pt.new(size * 0.35, y1), size * 0.09, 0.0, 6.283185, st)
+        c.arc(ui.canvas.Pt.new(size * 0.66, y2), size * 0.09, 0.0, 6.283185, st)
+        c.arc(ui.canvas.Pt.new(size * 0.44, y3), size * 0.09, 0.0, 6.283185, st)
+    }
+}
+
+pub fn icon_appearance<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.35)
+        // Stacked diamond layers icon matching settings.png
+        let mid = size * 0.5
+        c.line(ui.canvas.Pt.new(mid, size * 0.16), ui.canvas.Pt.new(size * 0.86, size * 0.36), st)
+        c.line(ui.canvas.Pt.new(size * 0.86, size * 0.36), ui.canvas.Pt.new(mid, size * 0.56), st)
+        c.line(ui.canvas.Pt.new(mid, size * 0.56), ui.canvas.Pt.new(size * 0.14, size * 0.36), st)
+        c.line(ui.canvas.Pt.new(size * 0.14, size * 0.36), ui.canvas.Pt.new(mid, size * 0.16), st)
+        c.line(ui.canvas.Pt.new(size * 0.14, size * 0.58), ui.canvas.Pt.new(mid, size * 0.78), st)
+        c.line(ui.canvas.Pt.new(mid, size * 0.78), ui.canvas.Pt.new(size * 0.86, size * 0.58), st)
+    }
+}
+
+pub fn icon_folder<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        let l = size * 0.12
+        let r = size * 0.88
+        let t = size * 0.28
+        let b = size * 0.82
+        c.line(ui.canvas.Pt.new(l, size * 0.20), ui.canvas.Pt.new(size * 0.44, size * 0.20), st)
+        c.line(ui.canvas.Pt.new(size * 0.44, size * 0.20), ui.canvas.Pt.new(size * 0.52, t), st)
+        c.line(ui.canvas.Pt.new(size * 0.52, t), ui.canvas.Pt.new(r, t), st)
+        c.line(ui.canvas.Pt.new(r, t), ui.canvas.Pt.new(r, b), st)
+        c.line(ui.canvas.Pt.new(r, b), ui.canvas.Pt.new(l, b), st)
+        c.line(ui.canvas.Pt.new(l, b), ui.canvas.Pt.new(l, size * 0.20), st)
+    }
+}
+
+pub fn icon_keyboard<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        let l = size * 0.12
+        let r = size * 0.88
+        let t = size * 0.26
+        let b = size * 0.76
+        c.line(ui.canvas.Pt.new(l, t), ui.canvas.Pt.new(r, t), st)
+        c.line(ui.canvas.Pt.new(r, t), ui.canvas.Pt.new(r, b), st)
+        c.line(ui.canvas.Pt.new(r, b), ui.canvas.Pt.new(l, b), st)
+        c.line(ui.canvas.Pt.new(l, b), ui.canvas.Pt.new(l, t), st)
+        c.line(ui.canvas.Pt.new(size * 0.28, size * 0.62), ui.canvas.Pt.new(size * 0.72, size * 0.62), st)
+    }
+}
+
+pub fn icon_terminal<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.5)
+        c.line(ui.canvas.Pt.new(size * 0.18, size * 0.28), ui.canvas.Pt.new(size * 0.44, size * 0.50), st)
+        c.line(ui.canvas.Pt.new(size * 0.44, size * 0.50), ui.canvas.Pt.new(size * 0.18, size * 0.72), st)
+        c.line(ui.canvas.Pt.new(size * 0.50, size * 0.72), ui.canvas.Pt.new(size * 0.84, size * 0.72), st)
+    }
+}
+
+pub fn icon_flask<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        c.line(ui.canvas.Pt.new(size * 0.36, size * 0.16), ui.canvas.Pt.new(size * 0.64, size * 0.16), st)
+        c.line(ui.canvas.Pt.new(size * 0.42, size * 0.16), ui.canvas.Pt.new(size * 0.42, size * 0.42), st)
+        c.line(ui.canvas.Pt.new(size * 0.58, size * 0.16), ui.canvas.Pt.new(size * 0.58, size * 0.42), st)
+        c.line(ui.canvas.Pt.new(size * 0.42, size * 0.42), ui.canvas.Pt.new(size * 0.18, size * 0.82), st)
+        c.line(ui.canvas.Pt.new(size * 0.58, size * 0.42), ui.canvas.Pt.new(size * 0.82, size * 0.82), st)
+        c.line(ui.canvas.Pt.new(size * 0.18, size * 0.82), ui.canvas.Pt.new(size * 0.82, size * 0.82), st)
+    }
+}
+
+pub fn icon_arrow_left<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.5)
+        let mid = size * 0.5
+        c.line(ui.canvas.Pt.new(size * 0.78, mid), ui.canvas.Pt.new(size * 0.22, mid), st)
+        c.line(ui.canvas.Pt.new(size * 0.48, size * 0.24), ui.canvas.Pt.new(size * 0.22, mid), st)
+        c.line(ui.canvas.Pt.new(size * 0.48, size * 0.76), ui.canvas.Pt.new(size * 0.22, mid), st)
+    }
+}
+
+pub fn icon_search<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        c.arc(ui.canvas.Pt.new(size * 0.44, size * 0.44), size * 0.26, 0.0, 6.283185, st)
+        c.line(ui.canvas.Pt.new(size * 0.64, size * 0.64), ui.canvas.Pt.new(size * 0.86, size * 0.86), st)
+    }
+}
+
+pub fn icon_pin<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        c.line(ui.canvas.Pt.new(size * 0.34, size * 0.20), ui.canvas.Pt.new(size * 0.66, size * 0.20), st)
+        c.line(ui.canvas.Pt.new(size * 0.38, size * 0.20), ui.canvas.Pt.new(size * 0.32, size * 0.54), st)
+        c.line(ui.canvas.Pt.new(size * 0.62, size * 0.20), ui.canvas.Pt.new(size * 0.68, size * 0.54), st)
+        c.line(ui.canvas.Pt.new(size * 0.24, size * 0.54), ui.canvas.Pt.new(size * 0.76, size * 0.54), st)
+        c.line(ui.canvas.Pt.new(size * 0.50, size * 0.54), ui.canvas.Pt.new(size * 0.50, size * 0.86), st)
+    }
+}
+
+pub fn icon_undo<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        c.line(ui.canvas.Pt.new(size * 0.22, size * 0.40), ui.canvas.Pt.new(size * 0.68, size * 0.40), st)
+        c.line(ui.canvas.Pt.new(size * 0.68, size * 0.40), ui.canvas.Pt.new(size * 0.80, size * 0.56), st)
+        c.line(ui.canvas.Pt.new(size * 0.80, size * 0.56), ui.canvas.Pt.new(size * 0.68, size * 0.74), st)
+        c.line(ui.canvas.Pt.new(size * 0.68, size * 0.74), ui.canvas.Pt.new(size * 0.40, size * 0.74), st)
+        c.line(ui.canvas.Pt.new(size * 0.40, size * 0.22), ui.canvas.Pt.new(size * 0.22, size * 0.40), st)
+        c.line(ui.canvas.Pt.new(size * 0.40, size * 0.58), ui.canvas.Pt.new(size * 0.22, size * 0.40), st)
+    }
+}
+
+pub fn icon_trash<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.35)
+        c.line(ui.canvas.Pt.new(size * 0.18, size * 0.26), ui.canvas.Pt.new(size * 0.82, size * 0.26), st)
+        c.line(ui.canvas.Pt.new(size * 0.38, size * 0.16), ui.canvas.Pt.new(size * 0.62, size * 0.16), st)
+        c.line(ui.canvas.Pt.new(size * 0.28, size * 0.26), ui.canvas.Pt.new(size * 0.32, size * 0.84), st)
+        c.line(ui.canvas.Pt.new(size * 0.72, size * 0.26), ui.canvas.Pt.new(size * 0.68, size * 0.84), st)
+        c.line(ui.canvas.Pt.new(size * 0.32, size * 0.84), ui.canvas.Pt.new(size * 0.68, size * 0.84), st)
+    }
+}
+
+pub fn icon_arrow_tool<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.5)
+        c.line(ui.canvas.Pt.new(size * 0.22, size * 0.78), ui.canvas.Pt.new(size * 0.78, size * 0.22), st)
+        c.line(ui.canvas.Pt.new(size * 0.44, size * 0.22), ui.canvas.Pt.new(size * 0.78, size * 0.22), st)
+        c.line(ui.canvas.Pt.new(size * 0.78, size * 0.56), ui.canvas.Pt.new(size * 0.78, size * 0.22), st)
+    }
+}
+
+pub fn icon_box_tool<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        let l = size * 0.18
+        let r = size * 0.82
+        c.line(ui.canvas.Pt.new(l, l), ui.canvas.Pt.new(r, l), st)
+        c.line(ui.canvas.Pt.new(r, l), ui.canvas.Pt.new(r, r), st)
+        c.line(ui.canvas.Pt.new(r, r), ui.canvas.Pt.new(l, r), st)
+        c.line(ui.canvas.Pt.new(l, r), ui.canvas.Pt.new(l, l), st)
+    }
+}
+
+pub fn icon_blur_tool<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let d = size * 0.14
+        let p0 = size * 0.24
+        let p1 = size * 0.50
+        let p2 = size * 0.76
+        let st = stroke(ink, 2.0)
+        c.line(ui.canvas.Pt.new(p0, p0), ui.canvas.Pt.new(p0 + d * 0.2, p0), st)
+        c.line(ui.canvas.Pt.new(p1, p0), ui.canvas.Pt.new(p1 + d * 0.2, p0), st)
+        c.line(ui.canvas.Pt.new(p2, p0), ui.canvas.Pt.new(p2 + d * 0.2, p0), st)
+        c.line(ui.canvas.Pt.new(p0, p1), ui.canvas.Pt.new(p0 + d * 0.2, p1), st)
+        c.line(ui.canvas.Pt.new(p1, p1), ui.canvas.Pt.new(p1 + d * 0.2, p1), st)
+        c.line(ui.canvas.Pt.new(p2, p1), ui.canvas.Pt.new(p2 + d * 0.2, p1), st)
+        c.line(ui.canvas.Pt.new(p0, p2), ui.canvas.Pt.new(p0 + d * 0.2, p2), st)
+        c.line(ui.canvas.Pt.new(p1, p2), ui.canvas.Pt.new(p1 + d * 0.2, p2), st)
+        c.line(ui.canvas.Pt.new(p2, p2), ui.canvas.Pt.new(p2 + d * 0.2, p2), st)
+    }
+}
+
+pub fn icon_highlight_tool<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.4)
+        c.line(ui.canvas.Pt.new(size * 0.24, size * 0.70), ui.canvas.Pt.new(size * 0.68, size * 0.24), st)
+        c.line(ui.canvas.Pt.new(size * 0.36, size * 0.78), ui.canvas.Pt.new(size * 0.80, size * 0.32), st)
+        c.line(ui.canvas.Pt.new(size * 0.16, size * 0.84), ui.canvas.Pt.new(size * 0.84, size * 0.84), st)
+    }
+}
+
+// GPU-antialiased concave MacBook notch bezel ears (left & right).
+pub fn notch_ear_left<Msg>(mut v: ui.View<Msg>, key: str, size: f32, fill: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let tr = ui.canvas.Pt.new(size, 0.0)
+        let p0 = ui.canvas.Pt.new(0.0, 0.0)
+        let p1 = ui.canvas.Pt.new(size * 0.56, size * 0.10)
+        let p2 = ui.canvas.Pt.new(size * 0.82, size * 0.36)
+        let p3 = ui.canvas.Pt.new(size * 0.94, size * 0.68)
+        let p4 = ui.canvas.Pt.new(size, size)
+        c.tri_solid(tr, p0, p1, fill, 0u32)
+        c.tri_solid(tr, p1, p2, fill, 0u32)
+        c.tri_solid(tr, p2, p3, fill, 0u32)
+        c.tri_solid(tr, p3, p4, fill, 0u32)
+    }
+}
+
+pub fn notch_ear_right<Msg>(mut v: ui.View<Msg>, key: str, size: f32, fill: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let tl = ui.canvas.Pt.new(0.0, 0.0)
+        let p0 = ui.canvas.Pt.new(size, 0.0)
+        let p1 = ui.canvas.Pt.new(size * 0.44, size * 0.10)
+        let p2 = ui.canvas.Pt.new(size * 0.18, size * 0.36)
+        let p3 = ui.canvas.Pt.new(size * 0.06, size * 0.68)
+        let p4 = ui.canvas.Pt.new(0.0, size)
+        c.tri_solid(tl, p0, p1, fill, 0u32)
+        c.tri_solid(tl, p1, p2, fill, 0u32)
+        c.tri_solid(tl, p2, p3, fill, 0u32)
+        c.tri_solid(tl, p3, p4, fill, 0u32)
+    }
+}

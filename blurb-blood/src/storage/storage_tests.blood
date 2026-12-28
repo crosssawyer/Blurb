@@ -1,0 +1,28 @@
+namespace blurb
+
+test "formats byte sizes cleanly" {
+    assert format_bytes(0) == "0 KB"
+    assert format_bytes(512) == "1 KB"
+    assert format_bytes(32 * 1024) == "32 KB"
+    assert format_bytes(1_572_864) == "1.5 MB"
+}
+
+test "saves and loads store in memory filesystem" {
+    provide { std.sys.MemFs } {
+        let store = StoreData {
+            theme: "stone"
+            hud_position: .Notch
+            retention_days: 30
+        }
+        let _ = store.add_item("Ship Blood port #blood #gpu", [], .Some("Antigravity"), .None, .None, 0, 0, true, 1_700_000_000)
+        save_store_to("notes.json", store)?
+
+        let loaded = load_store_from("notes.json")
+        assert loaded.theme == "stone"
+        assert loaded.hud_position == .Notch
+        assert loaded.retention_days == 30
+        assert loaded.items.len() == 1
+        assert loaded.items[0].blurb == "Ship Blood port #blood #gpu"
+        assert loaded.items[0].tags.len() == 2
+    }
+}

@@ -1,0 +1,629 @@
+namespace blurb
+
+@derive(Copy, Eq, Show)
+pub enum WinId {
+    Main
+}
+
+@derive(Copy, Eq, Show)
+pub enum AppPage {
+    Inbox
+    Settings
+    Annotate
+    Onboarding
+}
+
+@derive(Copy, Eq, Show)
+pub enum SettingsTab {
+    General
+    Appearance
+    Storage
+    Shortcuts
+    Integrations
+    Experimental
+}
+
+pub fn SettingsTab.label(t: SettingsTab) -> str {
+    match t {
+        .General => "General"
+        .Appearance => "Appearance"
+        .Storage => "Storage"
+        .Shortcuts => "Shortcuts"
+        .Integrations => "Integrations"
+        .Experimental => "Experimental"
+    }
+}
+
+pub fn SettingsTab.subtitle(t: SettingsTab) -> str {
+    match t {
+        .General => "Capture bar, Floating Stack, audio & clipboard defaults"
+        .Appearance => "Surface finish, live GPU shaders, and typography"
+        .Storage => "Local folder location and automatic cleanup"
+        .Shortcuts => "Global and post-capture keyboard shortcuts"
+        .Integrations => "Connect local AI agents via MCP"
+        .Experimental => "Early features and interactive Setup Wizard"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum InboxFilter {
+    Open
+    Snaps
+    Done
+}
+
+pub fn InboxFilter.label(f: InboxFilter) -> str {
+    match f {
+        .Open => "To-Dos"
+        .Snaps => "Snaps"
+        .Done => "Done"
+    }
+}
+
+pub fn InboxFilter.index(f: InboxFilter) -> u64 {
+    match f {
+        .Open => 0
+        .Snaps => 1
+        .Done => 2
+    }
+}
+
+pub fn InboxFilter.from_index(i: u64) -> InboxFilter {
+    match i {
+        1 => .Snaps
+        2 => .Done
+        _ => .Open
+    }
+}
+
+pub struct AnnotateState {
+    pub item_id: u64 = 0
+    pub tool: ToolKind = .Blur
+    pub annotations: Vec<Annotation> = []
+    pub active_drag: Option<Annotation> = .None
+    pub note_draft: str = ""
+    pub add_to_todo: bool = false
+    pub pending_save: bool = false
+}
+
+pub struct PinStackState {
+    pub open: bool = false
+    pub item_ids: Vec<u64> = []
+    pub selected_idx: u64 = 0
+    pub pinned_hold: bool = false
+    pub opacity_pct: u8 = 100
+    pub hovered: bool = false
+}
+
+pub struct AppState {
+    pub store: StoreData = StoreData {}
+    pub page: AppPage = .Inbox
+    pub main_open: bool = true
+    pub settings_tab: SettingsTab = .General
+    pub settings_search: str = ""
+    pub recording_bind: Option<BindSlot> = .None
+    pub filter: InboxFilter = .Open
+    pub inbox_search_open: bool = false
+    pub inbox_search: str = ""
+    pub draft: str = ""
+    pub floating_hud_open: bool = false
+    pub hud_reveal_gen: u64 = 0
+    pub pin_reveal_gen: u64 = 0
+    pub capture_hud_id: u64 = 0
+    pub capture_hud_dims: str = "840×520"
+    pub capture_hud_src: str = "Captured from macOS"
+    pub picker_active: bool = false
+    pub pin_stack: PinStackState = PinStackState {}
+    pub annotate: AnnotateState = AnnotateState {}
+    pub onboarding_step: u64 = 0
+    pub wizard_drag_tested: bool = false
+    pub perm_screen_cap: bool = false
+    pub perm_ax: bool = false
+    pub update_available: Option<str> = .None
+    pub has_geist: bool = false
+    pub grain_ready: bool = false
+    pub main_thumbs: Vec<u64> = []
+    pub status_banner: str = ""
+    pub banner_gen: u64 = 0
+    pub banner_expires_ms: u64 = 0
+    pub banner_remaining: f32 = 1.0
+    pub data_folder_label: str = "~/Documents/Blurb"
+    pub now_unix: u64 = 1_700_000_000
+    pub dirty: bool = false
+    pub hotkeys_dirty: bool = false
+    pub pending_cue: Option<TactileCue> = .None
+    pub pending_capture: bool = false
+    pub pending_open_folder: bool = false
+    pub pending_copy_path: Option<str> = .None
+    pub pending_copy_text: Option<str> = .None
+    pub pending_file_drag: Option<str> = .None
+    pub pending_dock_sync: bool = false
+    pub pending_privacy_pane: Option<u64> = .None
+    pub pending_open_url: Option<str> = .None
+}
+
+pub enum Msg {
+    GoPage { page: AppPage }
+    HandleEscape
+    SelectSettingsTab { tab: SettingsTab }
+    SettingsSearchChange { value: str }
+    ClearSettingsSearch
+    SelectFilter { index: u64 }
+    ToggleInboxSearch
+    InboxSearchChange { value: str }
+    ClearInboxSearch
+    DraftChange { value: str }
+    SubmitNote
+    ToggleDone { id: u64 }
+    PromoteToTodo { id: u64 }
+    DeleteItem { id: u64 }
+    CopyItemImage { id: u64 }
+    StartFileDrag { id: u64 }
+    ClearCompleted
+    DismissBanner
+    ShowFloatingHud
+    TriggerCapture
+    OpenDataFolder
+    SetTheme { preset: ThemePreset }
+    SetHudPosition { index: u64 }
+    SetHudDensity { index: u64 }
+    SetHudFinish { finish: HudFinish }
+    SetCaptureUiStyle { index: u64 }
+    SetPinDock { index: u64 }
+    SetPinStyle { index: u64 }
+    SetSoundProfile { index: u64 }
+    PreviewSound
+    SetFont { index: u64 }
+    SetAutoHide { secs: u64 }
+    SetSoundVolume { vol: u8 }
+    SetRetention { days: u64 }
+    ToggleAutoCopy
+    ToggleHaptics
+    ToggleSound
+    ToggleExperimentalPin
+    ToggleShowInDock
+    StartRecordBind { slot: BindSlot }
+    ApplyRecordedBind { accel: str }
+    CancelRecordBind
+    ResetKeybinds
+    CopyMcpConfig
+    OpenPrivacyPane { kind: u64 }
+    OpenUpdateRelease
+    // Pin / Floating Stack
+    PinItem { id: u64 }
+    PinLatestCapture
+    ClosePinStack
+    CyclePinStack
+    TogglePinHold
+    CyclePinOpacity
+    // Annotation & Privacy Blur Studio
+    OpenAnnotate { id: u64 }
+    AnnotateSetTool { tool: ToolKind }
+    AnnotateDrag { kind: ui.DragKind, x: f32, y: f32 }
+    AnnotateNoteChange { value: str }
+    AnnotateToggleTodo
+    AnnotateUndo
+    AnnotateClear
+    AnnotateSave
+    // Setup Wizard
+    OpenOnboarding
+    OnboardingNext
+    OnboardingBack
+    OnboardingFinish
+    WizardTestDrag
+}
+
+pub fn AppState.initial(move store: StoreData, now_unix: u64, data_folder_label: str) -> AppState {
+    let start_page = if store.onboarding_done { AppPage.Inbox } else { AppPage.Onboarding }
+    AppState {
+        store: move store
+        page: start_page
+        now_unix
+        data_folder_label: data_folder_label.clone()
+    }
+}
+
+priv fn push_pin_id(mut ps: PinStackState, id: u64) {
+    let next: Vec<u64> = [id]
+    for existing in ps.item_ids {
+        if existing != id {
+            next.push(existing)
+        }
+    }
+    ps.item_ids = move next
+    ps.selected_idx = 0
+    ps.open = true
+}
+
+priv fn find_item_image(s: AppState, id: u64) -> Option<str> {
+    for item in s.store.items {
+        if item.id == id {
+            if item.image_path is .Some(p) && !p.is_empty() {
+                return .Some(p.clone())
+            }
+        }
+    }
+    .None
+}
+
+priv fn trigger_live_preview(mut s: AppState) {
+    s.floating_hud_open = true
+    s.hud_reveal_gen += 1
+}
+
+priv fn show_banner(mut s: AppState, msg: str) {
+    s.status_banner = msg.clone()
+    s.banner_gen += 1
+    s.banner_remaining = 1.0
+}
+
+pub fn reduce(mut s: AppState, move msg: Msg) {
+    match move msg {
+        .GoPage { page } => {
+            s.page = page
+            s.recording_bind = .None
+            s.pending_cue = .Some(.Tick)
+        }
+        .HandleEscape => {
+            if s.recording_bind is .Some(_) {
+                s.recording_bind = .None
+            } else if s.page == .Inbox && (s.inbox_search_open || !s.inbox_search.is_empty()) {
+                s.inbox_search_open = false
+                s.inbox_search = ""
+                s.pending_cue = .Some(.Tick)
+            } else if s.floating_hud_open {
+                s.floating_hud_open = false
+            } else if s.page != .Inbox {
+                s.page = .Inbox
+            }
+        }
+        .SelectSettingsTab { tab } => {
+            s.settings_tab = tab
+            s.recording_bind = .None
+            s.pending_cue = .Some(.Tick)
+        }
+        .SettingsSearchChange { value } => { s.settings_search = move value }
+        .ClearSettingsSearch => { s.settings_search = "" }
+        .SelectFilter { index } => {
+            s.filter = InboxFilter.from_index(index)
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleInboxSearch => {
+            s.inbox_search_open = !s.inbox_search_open
+            if !s.inbox_search_open { s.inbox_search = "" }
+            s.pending_cue = .Some(.Tick)
+        }
+        .InboxSearchChange { value } => {
+            s.inbox_search = move value
+            s.inbox_search_open = true
+        }
+        .ClearInboxSearch => {
+            s.inbox_search = ""
+            s.inbox_search_open = false
+            s.pending_cue = .Some(.Tick)
+        }
+        .DraftChange { value } => { s.draft = move value }
+        .SubmitNote => {
+            let trimmed = s.draft.trim()
+            if !trimmed.is_empty() {
+                let item = s.store.add_item(trimmed, [], .Some("HUD"), .None, .None, 0, 0, true, s.now_unix)
+                s.draft = ""
+                s.filter = .Open
+                show_banner(mut s, "Added #${item.id}")
+                s.dirty = true
+                s.pending_cue = .Some(.Save)
+            }
+        }
+        .ToggleDone { id } => {
+            if s.store.toggle_done(id) {
+                s.dirty = true
+                s.pending_cue = .Some(.Check)
+            }
+        }
+        .PromoteToTodo { id } => {
+            if s.store.promote_to_todo(id) {
+                show_banner(mut s, "Promoted #$id to To-Dos")
+                s.dirty = true
+                s.pending_cue = .Some(.Check)
+            }
+        }
+        .DeleteItem { id } => {
+            if s.store.remove_item(id) {
+                show_banner(mut s, "Deleted #$id")
+                s.dirty = true
+                s.pending_cue = .Some(.Tick)
+            }
+        }
+        .CopyItemImage { id } => {
+            if find_item_image(s, id) is .Some(p) {
+                s.pending_copy_path = .Some(p)
+            }
+        }
+        .StartFileDrag { id } => {
+            if find_item_image(s, id) is .Some(p) {
+                s.pending_file_drag = .Some(p)
+                s.pending_cue = .Some(.PopOff)
+            }
+        }
+        .ClearCompleted => {
+            let n = s.store.clear_completed()
+            if n > 0 {
+                show_banner(mut s, "Cleared $n completed items")
+                s.dirty = true
+                s.pending_cue = .Some(.Check)
+            } else {
+                show_banner(mut s, "No completed items to clear")
+            }
+        }
+        .DismissBanner => {
+            s.status_banner = ""
+            s.banner_expires_ms = 0
+        }
+        .ShowFloatingHud => {
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.PopOff)
+        }
+        .TriggerCapture => {
+            s.pending_capture = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .OpenDataFolder => { s.pending_open_folder = true }
+        .SetTheme { preset } => {
+            s.store.theme = preset.as_str()
+            s.dirty = true
+            if s.floating_hud_open || s.pin_stack.open { s.hud_reveal_gen += 1 }
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetHudPosition { index } => {
+            s.store.hud_position = HudPosition.from_index(index)
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.PopOff)
+        }
+        .SetHudDensity { index } => {
+            s.store.hud_density = HudDensity.from_index(index)
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetHudFinish { finish } => {
+            s.store.hud_finish = finish
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetCaptureUiStyle { index } => {
+            s.store.capture_ui_style = CaptureUiStyle.from_index(index)
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.Thock)
+        }
+        .SetPinDock { index } => {
+            s.store.pin_dock = PinDock.from_index(index)
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.Thock)
+        }
+        .SetPinStyle { index } => {
+            s.store.pin_style = PinStyle.from_index(index)
+            s.dirty = true
+            trigger_live_preview(mut s)
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetSoundProfile { index } => {
+            s.store.sound_profile = SoundProfile.from_index(index)
+            s.dirty = true
+            s.pending_cue = .Some(.Shutter)
+        }
+        .PreviewSound => { s.pending_cue = .Some(.Shutter) }
+        .SetFont { index } => {
+            s.store.font = FontPreset.from_index(index)
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetAutoHide { secs } => {
+            s.store.auto_hide_secs = secs
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetSoundVolume { vol } => {
+            s.store.sound_volume = vol
+            s.store.sound_enabled = vol > 0
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .SetRetention { days } => {
+            s.store.retention_days = days
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleAutoCopy => {
+            s.store.auto_copy = !s.store.auto_copy
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleHaptics => {
+            s.store.haptics_enabled = !s.store.haptics_enabled
+            s.dirty = true
+        }
+        .ToggleSound => {
+            s.store.sound_enabled = !s.store.sound_enabled
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleExperimentalPin => {
+            s.store.experimental_pin = !s.store.experimental_pin
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleShowInDock => {
+            s.store.show_in_dock = !s.store.show_in_dock
+            s.pending_dock_sync = true
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .StartRecordBind { slot } => {
+            s.recording_bind = .Some(slot)
+            s.pending_cue = .Some(.Tick)
+        }
+        .ApplyRecordedBind { accel } => {
+            if s.recording_bind is .Some(slot) {
+                s.store.keybinds.set(slot, accel)
+                s.recording_bind = .None
+                s.hotkeys_dirty = true
+                s.dirty = true
+                s.status_banner = "Updated shortcut for ${slot.label()}"
+                s.pending_cue = .Some(.Save)
+            }
+        }
+        .CancelRecordBind => { s.recording_bind = .None }
+        .ResetKeybinds => {
+            s.store.keybinds = Keybinds {}
+            s.recording_bind = .None
+            s.hotkeys_dirty = true
+            s.status_banner = "Reset shortcuts to defaults"
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .CopyMcpConfig => {
+            s.pending_copy_text = .Some("{\"mcpServers\":{\"blurb\":{\"command\":\"blurb\",\"args\":[\"mcp\"]}}}")
+            s.status_banner = "Copied MCP server JSON config"
+            s.pending_cue = .Some(.Save)
+        }
+        .OpenPrivacyPane { kind } => { s.pending_privacy_pane = .Some(kind) }
+        .OpenUpdateRelease => {
+            s.pending_open_url = .Some("https://github.com/crosssawyer/Blurb/releases/latest")
+        }
+        .PinItem { id } => {
+            push_pin_id(mut s.pin_stack, id)
+            s.floating_hud_open = false
+            s.pin_reveal_gen += 1
+            s.pending_cue = .Some(.Pin)
+        }
+        .PinLatestCapture => {
+            if s.capture_hud_id > 0 {
+                push_pin_id(mut s.pin_stack, s.capture_hud_id)
+                s.floating_hud_open = false
+                s.pin_reveal_gen += 1
+                s.pending_cue = .Some(.Pin)
+            }
+        }
+        .ClosePinStack => {
+            s.pin_stack.open = false
+            s.pin_stack.item_ids = []
+            s.pin_stack.selected_idx = 0
+            s.pending_cue = .Some(.Tick)
+        }
+        .CyclePinStack => {
+            if s.pin_stack.item_ids.len() > 1 {
+                s.pin_stack.selected_idx = (s.pin_stack.selected_idx + 1) % s.pin_stack.item_ids.len()
+                s.pending_cue = .Some(.Thock)
+            }
+        }
+        .TogglePinHold => {
+            s.pin_stack.pinned_hold = !s.pin_stack.pinned_hold
+            s.pending_cue = .Some(.Pin)
+        }
+        .CyclePinOpacity => {
+            s.pin_stack.opacity_pct = if s.pin_stack.opacity_pct == 100 { 75u8 } else if s.pin_stack.opacity_pct == 75 { 50u8 } else { 100u8 }
+            s.pending_cue = .Some(.Tick)
+        }
+        .OpenAnnotate { id } => {
+            for item in s.store.items {
+                if item.id == id {
+                    s.annotate.item_id = id
+                    s.annotate.annotations = item.annotations.clone()
+                    s.annotate.active_drag = .None
+                    s.annotate.note_draft = item.blurb.clone()
+                    s.annotate.add_to_todo = item.is_todo
+                    s.main_open = true
+                    s.floating_hud_open = false
+                    s.page = .Annotate
+                    s.pending_cue = .Some(.Tick)
+                }
+            }
+        }
+        .AnnotateSetTool { tool } => {
+            s.annotate.tool = tool
+            s.pending_cue = .Some(.Tick)
+        }
+        .AnnotateDrag { kind, x, y } => {
+            match kind {
+                .Start => {
+                    s.annotate.active_drag = .Some(Annotation { kind: s.annotate.tool, x0: x, y0: y, x1: x, y1: y })
+                }
+                .Move => {
+                    if s.annotate.active_drag is .Some(a) {
+                        s.annotate.active_drag = .Some(Annotation { kind: a.kind, x0: a.x0, y0: a.y0, x1: x, y1: y })
+                    }
+                }
+                .End => {
+                    if s.annotate.active_drag is .Some(a) {
+                        let dx = if x > a.x0 { x - a.x0 } else { a.x0 - x }
+                        let dy = if y > a.y0 { y - a.y0 } else { a.y0 - y }
+                        if dx > 0.015 || dy > 0.015 {
+                            s.annotate.annotations.push(Annotation { kind: a.kind, x0: a.x0, y0: a.y0, x1: x, y1: y })
+                            s.pending_cue = .Some(.Tick)
+                        }
+                    }
+                    s.annotate.active_drag = .None
+                }
+                .Cancel => {
+                    s.annotate.active_drag = .None
+                }
+            }
+        }
+        .AnnotateNoteChange { value } => { s.annotate.note_draft = move value }
+        .AnnotateToggleTodo => {
+            s.annotate.add_to_todo = !s.annotate.add_to_todo
+            s.pending_cue = .Some(.Tick)
+        }
+        .AnnotateUndo => {
+            if !s.annotate.annotations.is_empty() {
+                let _ = try { s.annotate.annotations.pop()? } catch { _ => Annotation {} }
+                s.pending_cue = .Some(.Tick)
+            }
+        }
+        .AnnotateClear => {
+            s.annotate.annotations = []
+            s.annotate.active_drag = .None
+            s.pending_cue = .Some(.Tick)
+        }
+        .AnnotateSave => {
+            s.annotate.pending_save = true
+            s.pending_cue = .Some(.Save)
+        }
+        .OpenOnboarding => {
+            s.onboarding_step = 0
+            s.page = .Onboarding
+            s.pending_cue = .Some(.Tick)
+        }
+        .OnboardingNext => {
+            if s.onboarding_step < 3 {
+                s.onboarding_step += 1
+                s.pending_cue = .Some(.Tick)
+            } else {
+                s.store.onboarding_done = true
+                s.page = .Inbox
+                s.dirty = true
+                s.pending_cue = .Some(.Save)
+            }
+        }
+        .OnboardingBack => {
+            if s.onboarding_step > 0 {
+                s.onboarding_step -= 1
+                s.pending_cue = .Some(.Tick)
+            }
+        }
+        .OnboardingFinish => {
+            s.store.onboarding_done = true
+            s.page = .Inbox
+            s.dirty = true
+            s.pending_cue = .Some(.Save)
+        }
+        .WizardTestDrag => {
+            s.wizard_drag_tested = true
+            s.pending_cue = .Some(.PopOff)
+        }
+    }
+}
