@@ -46,5 +46,7 @@ for p in abi objc ui bsqlite verify color gpu motion image; do
   rm -rf "$ROOT/pkg/$p"
   cp -R "$LIVE_TC_DIR/pkg/$p" "$ROOT/pkg/$p"
 done
+# Upstream guide_tests.blood documents that it only checks when no downstream package depends on ui.app
+rm -f "$ROOT/pkg/ui/app/guide_tests.blood"
 
 echo "bootstrap.sh: ready (Blood $CUR_VINTAGE)"
