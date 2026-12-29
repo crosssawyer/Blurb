@@ -2,6 +2,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#include <mach-o/dyld.h>
 #include <mach/mach_time.h>
 #include <os/lock.h>
 #include <string.h>
@@ -132,6 +133,19 @@ uint64_t blurb_mac_attach_console(void) {
 
 uint64_t blurb_mac_is_windows(void) {
     return 0;
+}
+
+uint64_t blurb_mac_exe_dir(uint8_t *out, uint64_t cap) {
+    if (!out || cap == 0) return 0;
+    char buf[1024] = {0};
+    uint32_t sz = (uint32_t)sizeof(buf);
+    if (_NSGetExecutablePath(buf, &sz) != 0) return 0;
+    char *slash = strrchr(buf, '/');
+    if (slash) *slash = '\0';
+    uint64_t n = (uint64_t)strlen(buf);
+    if (n > cap) n = cap;
+    memcpy(out, buf, (size_t)n);
+    return n;
 }
 
 uint64_t blurb_mac_open_privacy_pane(uint64_t kind) {

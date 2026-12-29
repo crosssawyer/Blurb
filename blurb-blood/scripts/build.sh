@@ -53,6 +53,10 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_OUT" "$APP_DIR/Contents/MacOS/blurb"
 chmod +x "$APP_DIR/Contents/MacOS/blurb"
+if [ -d "$ROOT/assets/fonts" ]; then
+  mkdir -p "$APP_DIR/Contents/Resources/fonts"
+  cp "$ROOT/assets/fonts/"*.ttf "$APP_DIR/Contents/Resources/fonts/"
+fi
 
 # Bundle AppIcon.icns directly from our programmatic v1.0.0 Thinking Blurb icon generator
 ICON_PNG="$ROOT/../docs/screenshots/icon.png"
@@ -83,8 +87,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>${APP_NAME}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1.1</string>
-  <key>CFBundleVersion</key><string>111</string>
+  <key>CFBundleShortVersionString</key><string>1.1.2</string>
+  <key>CFBundleVersion</key><string>112</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSScreenCaptureUsageDescription</key><string>Blurb captures selected screen regions to your clipboard and inbox.</string>

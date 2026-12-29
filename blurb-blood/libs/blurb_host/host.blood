@@ -56,6 +56,7 @@ pub extern service SystemHost {
     fn activate_app() -> u64 = "blurb_mac_activate_app"
     fn attach_console() -> u64 = "blurb_mac_attach_console"
     fn is_windows() -> u64 = "blurb_mac_is_windows"
+    fn exe_dir(mut out: [u8]) -> u64 = "blurb_mac_exe_dir"
     fn cursor_display(mut out: [f64]) -> u64 = "blurb_mac_cursor_display"
     fn start_file_drag(path: [u8]) -> u64 = "blurb_mac_start_file_drag"
     fn update_check_start(repo: [u8]) -> u64 = "blurb_mac_update_check_start"
@@ -154,6 +155,12 @@ pub fn copy_text(text: str) -> bool needs { SystemHost } {
 pub fn frontmost_app() -> str needs { SystemHost } {
     let buf: [u8; 128] = [0u8; 128]
     let n = SystemHost.frontmost_app_name(mut buf)
+    slice_to_str(buf, n)
+}
+
+pub fn exe_dir() -> str needs { SystemHost } {
+    let buf: [u8; 512] = [0u8; 512]
+    let n = SystemHost.exe_dir(mut buf)
     slice_to_str(buf, n)
 }
 

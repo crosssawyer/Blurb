@@ -1,0 +1,490 @@
+namespace blurb
+
+// Pure Blood `pkg/ui` GPU Liquid Glass Floating Stack, Sculpted Island HUD, Inline Note Bar & Toast
+// for Windows 11 (rendered natively on D3D12 + DirectComposition with per-pixel alpha, optical
+// `ui.GlassRim`, `.Squircle` geometry, 120fps springs, GPU-filtered PNG previews, and Geist font).
+
+@derive(Copy, Eq, Show)
+pub enum WinHudMode {
+    Stack
+    Island
+    Toast
+}
+
+pub enum WinHudAct {
+    BarAction { act: u64, id: u64 }
+    ToggleTray
+    OpenNote { id: u64 }
+    NoteDraftChange { value: str }
+    SubmitNote
+    CloseNote
+    DismissToast
+}
+
+pub struct WinHudState {
+    pub open: bool = false
+    pub mode: WinHudMode = .Stack
+    pub active_id: u64 = 0
+    pub tray_open: bool = false
+    pub note_open: bool = false
+    pub note_item_id: u64 = 0
+    pub note_draft: str = ""
+    pub toast_msg: str = ""
+    pub toast_agent: bool = false
+    pub expires_ms: u64 = 0
+    pub hud_thumbs: Vec<u64> = []
+    pub note_thumbs: Vec<u64> = []
+    pub last_hud_h: u64 = 0
+    pub last_note_h: u64 = 0
+    pub pending_act: u64 = 0
+    pub pending_id: u64 = 0
+    pub pending_txt: str = ""
+    pub disp_x: f32 = 0.0
+    pub disp_y: f32 = 0.0
+    pub disp_w: f32 = 1920.0
+    pub disp_h: f32 = 1040.0
+}
+
+pub fn reduce_win_hud(mut s: AppState, move act: WinHudAct) {
+    match act {
+        .BarAction { act: a, id } => {
+            s.win_hud.pending_act = a
+            s.win_hud.pending_id = id
+            s.win_hud.pending_txt = ""
+            if a == blurb_host.BAR_ACT_DISMISSED {
+                s.win_hud.open = false
+                s.win_hud.tray_open = false
+            }
+        }
+        .ToggleTray => {
+            s.win_hud.tray_open = !s.win_hud.tray_open
+            s.win_hud.expires_ms = 0
+            s.pending_cue = .Some(.Tick)
+        }
+        .OpenNote { id } => {
+            s.win_hud.open = false
+            s.win_hud.note_open = true
+            s.win_hud.note_item_id = id
+            s.win_hud.note_draft = ""
+            s.win_hud.expires_ms = 0
+            s.pending_cue = .Some(.PopOff)
+        }
+        .NoteDraftChange { value } => {
+            s.win_hud.note_draft = move value
+        }
+        .SubmitNote => {
+            let txt = s.win_hud.note_draft.clone()
+            let iid = s.win_hud.note_item_id
+            s.win_hud.note_open = false
+            s.win_hud.note_draft = ""
+            s.win_hud.pending_act = blurb_host.BAR_ACT_NOTE_SUBMIT
+            s.win_hud.pending_id = iid
+            s.win_hud.pending_txt = move txt
+        }
+        .CloseNote => {
+            s.win_hud.note_open = false
+            s.win_hud.note_draft = ""
+            s.pending_cue = .Some(.Tick)
+        }
+        .DismissToast => {
+            s.win_hud.open = false
+            s.win_hud.expires_ms = 0
+        }
+    }
+}
+
+pub fn win_hud_geometry(s: AppState) -> (ui.app.Size, ui.app.Point) {
+    let dx = s.win_hud.disp_x
+    let dy = s.win_hud.disp_y
+    let dw = if s.win_hud.disp_w > 320.0 { s.win_hud.disp_w } else { 1920.0 }
+    let dh = if s.win_hud.disp_h > 240.0 { s.win_hud.disp_h } else { 1040.0 }
+    let pad: f32 = 14.0
+    let (w, h): (f32, f32) = match s.win_hud.mode {
+        .Stack => (316.0, if s.win_hud.tray_open { 342.0 } else { 244.0 })
+        .Island => if s.store.hud_density == .Compact { (400.0, 74.0) } else { (556.0, 96.0) }
+        .Toast => (396.0, 72.0)
+    }
+    let ox = dx + (dw - w) * 0.5
+    let oy = dy + dh - h - pad
+    match s.win_hud.mode {
+        .Stack => match s.store.pin_dock {
+            .TopLeft => { ox = dx + pad; oy = dy + pad }
+            .BelowNotch => { ox = dx + (dw - w) * 0.5; oy = dy + pad }
+            .TopRight => { ox = dx + dw - w - pad; oy = dy + pad }
+            .BottomLeft => { ox = dx + pad; oy = dy + dh - h - pad }
+            .BottomRight => { ox = dx + dw - w - pad; oy = dy + dh - h - pad }
+        }
+        _ => match s.store.hud_position {
+            .Top | .Notch => { oy = dy + pad }
+            .Bottom => { oy = dy + dh - h - pad }
+        }
+    }
+    (ui.app.Size { w, h }, ui.app.Point { x: ox, y: oy })
+}
+
+pub fn win_note_geometry(s: AppState) -> (ui.app.Size, ui.app.Point) {
+    let dx = s.win_hud.disp_x
+    let dy = s.win_hud.disp_y
+    let dw = if s.win_hud.disp_w > 320.0 { s.win_hud.disp_w } else { 1920.0 }
+    let dh = if s.win_hud.disp_h > 240.0 { s.win_hud.disp_h } else { 1040.0 }
+    let w: f32 = 516.0
+    let h: f32 = 84.0
+    let ox = dx + (dw - w) * 0.5
+    let oy = match s.store.hud_position {
+        .Top | .Notch => dy + 16.0
+        .Bottom => dy + dh - h - 20.0
+    }
+    (ui.app.Size { w, h }, ui.app.Point { x: ox, y: oy })
+}
+
+priv fn glass_shell_style(theme: ThemePreset, p: Palette, radius: f32, mut v: ui.View<Msg>) -> ui.StyleId {
+    let light = theme.uses_light_glass()
+    let bg_col = if light { ui.Color.from_rgb(0xF6F7FB, 0.94) } else { ui.Color.from_rgb(0x090A0F, 0.92) }
+    let rim_col = if light { ui.Color.from_rgb(0xFFFFFF, 0.72) } else { ui.Color.from_rgb(0xFFFFFF, 0.16) }
+    v.style(ui.Style {
+        bg: .Some(bg_col)
+        border: .Some(rim_col)
+        border_w: 1.0
+        radius
+        corners: .Squircle
+        clip_children: true
+        glass: .Surface
+        glass_rim: .Some(ui.GlassRim {
+            width: 1.05
+            glow_spread: 18.0
+            glow: if light { 0.12 } else { 0.18 }
+            prism: 0.56
+            sheen: 0.56
+            corner: 0.50
+            wash: 0.05
+        })
+        shadow_blur: 22.0
+        shadow_dy: 7.0
+        shadow_alpha: if light { 0.24 } else { 0.56 }
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+}
+
+priv fn hud_pill(key: str, label: str, active: bool, primary: bool, light: bool, p: Palette, ty: TypeScale, move msg: Msg, mut v: ui.View<Msg>) {
+    let bg_col = if primary || active {
+        p.primary_bot
+    } else if light {
+        ui.Color.from_rgb(0x000000, 0.06)
+    } else {
+        ui.Color.from_rgb(0xFFFFFF, 0.09)
+    }
+    let hov_col = if primary || active {
+        p.primary_top
+    } else if light {
+        ui.Color.from_rgb(0x000000, 0.12)
+    } else {
+        ui.Color.from_rgb(0xFFFFFF, 0.17)
+    }
+    let bdr_col = if primary || active {
+        p.primary_top
+    } else if light {
+        ui.Color.from_rgb(0x000000, 0.10)
+    } else {
+        ui.Color.from_rgb(0xFFFFFF, 0.13)
+    }
+    let fg_col = if primary || active {
+        p.primary_text
+    } else if light {
+        ui.Color.from_rgb(0x16181E, 0.94)
+    } else {
+        ui.Color.from_rgb(0xF2F4F8, 0.92)
+    }
+    let st = v.style(ui.Style {
+        bg: .Some(bg_col)
+        hover_bg: .Some(hov_col)
+        border: .Some(bdr_col)
+        border_w: 1.0
+        radius: 7.5
+        corners: .Squircle
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let txt_st = v.style(ui.Style { color: .Some(fg_col), font: ty.small, text_trim: .Cap })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed { pt: 25.0 }, pad: ui.Insets.xy(8.5, 0.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.text("$key-t", label, txt_st)
+    }
+}
+
+pub fn draw_win_hud(s: AppState, mut v: ui.View<Msg>) {
+    let theme = ThemePreset.from_str(s.store.theme)
+    let p = theme.palette()
+    let ty = TypeScale.for_font_platform(s.store.font, s.has_geist, true)
+    let light = theme.uses_light_glass()
+    let iid = if s.win_hud.active_id > 0 { s.win_hud.active_id } else { s.capture_hud_id }
+    let fg = if light { ui.Color.from_rgb(0x16181E, 0.96) } else { ui.Color.from_rgb(0xF6F8FC, 0.96) }
+    let muted = if light { ui.Color.from_rgb(0x646874, 1.0) } else { ui.Color.from_rgb(0x989EAE, 1.0) }
+    let title_st = v.style(ui.Style { color: .Some(fg), font: ty.label, text_trim: .Cap })
+    let sub_st = v.style(ui.Style { color: .Some(muted), font: ty.small, text_trim: .Cap })
+    let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+
+    v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_DISMISSED, id: iid } })
+
+    v.col("wh-root", ui.Box { style: clear_st, w: .Fill, h: .Fill, pad: ui.Insets.all(14.0), align: .Center, justify: .Center }) { mut v =>
+        match s.win_hud.mode {
+            .Stack => {
+                let shell_st = glass_shell_style(theme, p, 16.0, mut v)
+                let pinned = stack_is_pinned(s.pin_stack, iid)
+                let sc = if s.pin_stack.item_ids.is_empty() { 1 } else { s.pin_stack.item_ids.len() }
+                let si = if s.pin_stack.selected_idx < sc { s.pin_stack.selected_idx } else { 0 }
+                let well_st = v.style(ui.Style {
+                    bg: .Some(if light { ui.Color.from_rgb(0xE8EAF0, 1.0) } else { ui.Color.from_rgb(0x040508, 1.0) })
+                    border: .Some(if light { ui.Color.from_rgb(0x000000, 0.10) } else { ui.Color.from_rgb(0xFFFFFF, 0.10) })
+                    border_w: 1.0
+                    radius: 10.0
+                    corners: .Squircle
+                    clip_children: true
+                })
+                let dot_st = v.style(ui.Style { bg: .Some(if pinned { p.accent } else { ui.Color.from_rgb(0x34D399, 1.0) }), corners: .Circle })
+
+                v.col("wh-card", ui.Box { style: shell_st, w: .Fill, h: .Fill, pad: ui.Insets.all(10.0), gap: 8.0 }) { mut v =>
+                    // Top floating strip: status/burst counter left, Pin & Close right
+                    v.row("wh-top", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        if sc > 1 {
+                            v.row("wh-cnt", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                hud_pill("wh-prev", "‹", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_CYCLE_PREV, id: iid } }, mut v)
+                                hud_pill("wh-tray", "${si + 1}/$sc", s.win_hud.tray_open, false, light, p, ty, Msg.WinHud { act: .ToggleTray }, mut v)
+                                hud_pill("wh-next", "›", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_CYCLE_STACK, id: iid } }, mut v)
+                            }
+                        } else {
+                            v.row("wh-st", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                                v.rect("wh-dot", ui.Box { style: dot_st, w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 } })
+                                v.text("wh-lbl", if pinned { "Pinned" } else { "Copied" }, title_st)
+                            }
+                        }
+                        v.row("wh-tr", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                            hud_pill("wh-pin", if pinned { "Pinned" } else { "Pin" }, pinned, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_TOGGLE_PIN, id: iid } }, mut v)
+                            let close_act = if sc > 1 { blurb_host.BAR_ACT_POP_ITEM } else { blurb_host.BAR_ACT_DISMISSED }
+                            hud_pill("wh-x", "×", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: close_act, id: iid } }, mut v)
+                        }
+                    }
+
+                    // Live GPU-filtered screenshot preview inside rounded squircle frame
+                    v.row("wh-prev-box", ui.Box { style: well_st, w: .Fill, h: .Fixed { pt: 112.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.on_click(Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_COPY, id: iid } })
+                        if iid > 0 && has_uploaded_id(s.win_hud.hud_thumbs, iid) {
+                            v.image("wh-img-$iid", ui.Size { w: 266.0, h: 112.0 }, ui.ImageId { raw: item_thumb_slot(iid).to_u32() })
+                        } else {
+                            v.text("wh-noimg", "Ready to paste (Ctrl+V)", sub_st)
+                        }
+                    }
+
+                    // Bottom action bar: Copy · Note · To-Do · Blur · Agent
+                    v.row("wh-acts", ui.Box { w: .Fill, gap: 4.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        hud_pill("wh-cp", "Copy", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_COPY, id: iid } }, mut v)
+                        hud_pill("wh-nt", "Note", false, false, light, p, ty, Msg.WinHud { act: .OpenNote { id: iid } }, mut v)
+                        hud_pill("wh-td", "To-Do", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_PROMOTE_TODO, id: iid } }, mut v)
+                        hud_pill("wh-bl", "Blur", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_ANNOTATE, id: iid } }, mut v)
+                        hud_pill("wh-ag", "Agent", false, true, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_COPY_AGENT, id: iid } }, mut v)
+                    }
+
+                    // Subtle 5-corner dock switcher rail
+                    v.row("wh-dock", ui.Box { w: .Fill, gap: 4.0, align: .Center, justify: .Center }) { mut v =>
+                        hud_pill("wh-d0", "TL", s.store.pin_dock == .TopLeft, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SET_DOCK, id: 0 } }, mut v)
+                        hud_pill("wh-d1", "Mid", s.store.pin_dock == .BelowNotch, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SET_DOCK, id: 1 } }, mut v)
+                        hud_pill("wh-d2", "TR", s.store.pin_dock == .TopRight, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SET_DOCK, id: 2 } }, mut v)
+                        hud_pill("wh-d3", "BL", s.store.pin_dock == .BottomLeft, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SET_DOCK, id: 3 } }, mut v)
+                        hud_pill("wh-d4", "BR", s.store.pin_dock == .BottomRight, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SET_DOCK, id: 4 } }, mut v)
+                    }
+
+                    // Expandable Liquid Glass Burst Tray
+                    if s.win_hud.tray_open {
+                        h_seam(p, "wh-tsep", mut v)
+                        v.row("wh-tstrip", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 6.0, align: .Center }) { mut v =>
+                            for bid in s.pin_stack.item_ids {
+                                let is_cur = bid == iid
+                                let tb_st = v.style(ui.Style {
+                                    bg: .Some(p.well)
+                                    border: .Some(if is_cur { p.accent } else { p.border_strong })
+                                    border_w: if is_cur { 1.5 } else { 1.0 }
+                                    radius: 6.0
+                                    corners: .Squircle
+                                    clip_children: true
+                                })
+                                v.row("wh-tb-$bid", ui.Box { style: tb_st, w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center }) { mut v =>
+                                    v.on_click(Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_SELECT_ITEM, id: bid } })
+                                    if has_uploaded_id(s.win_hud.hud_thumbs, bid) {
+                                        v.image("wh-ti-$bid", ui.Size { w: 44.0, h: 34.0 }, ui.ImageId { raw: item_thumb_slot(bid).to_u32() })
+                                    } else {
+                                        v.text("wh-tp-$bid", "#$bid", sub_st)
+                                    }
+                                }
+                            }
+                        }
+                        v.row("wh-tfoot", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                            hud_pill("wh-pick", "+ Pick", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_UI_MODE, id: iid } }, mut v)
+                            hud_pill("wh-cpa", "Copy for Agent", false, true, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_COPY_AGENT, id: iid } }, mut v)
+                            hud_pill("wh-clr", "Clear", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_CLEAR_UNPINNED, id: iid } }, mut v)
+                        }
+                    }
+                }
+            }
+            .Island => {
+                let shell_st = glass_shell_style(theme, p, 18.0, mut v)
+                let compact = s.store.hud_density == .Compact
+                let pinned = stack_is_pinned(s.pin_stack, iid)
+                let thumb_st = v.style(ui.Style {
+                    bg: .Some(p.well)
+                    border: .Some(if light { ui.Color.from_rgb(0x000000, 0.12) } else { ui.Color.from_rgb(0xFFFFFF, 0.14) })
+                    border_w: 1.0
+                    radius: 8.0
+                    corners: .Squircle
+                    clip_children: true
+                })
+                let dot_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x34D399, 1.0)), corners: .Circle })
+
+                v.row("wh-isl", ui.Box { style: shell_st, w: .Fill, h: .Fill, pad: ui.Insets.xy(12.0, 0.0), gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    v.row("wh-il", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                        if !compact {
+                            v.row("wh-ith", ui.Box { style: thumb_st, w: .Fixed { pt: 56.0 }, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.on_click(Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_COPY, id: iid } })
+                                if iid > 0 && has_uploaded_id(s.win_hud.hud_thumbs, iid) {
+                                    v.image("wh-iim-$iid", ui.Size { w: 56.0, h: 40.0 }, ui.ImageId { raw: item_thumb_slot(iid).to_u32() })
+                                } else {
+                                    v.text("wh-ipng", "PNG", sub_st)
+                                }
+                            }
+                            v.col("wh-itx", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                                v.text("wh-it1", "Copied · ${s.capture_hud_dims}", title_st)
+                                v.text("wh-it2", s.capture_hud_src, sub_st)
+                            }
+                        } else {
+                            v.rect("wh-idot", ui.Box { style: dot_st, w: .Fixed { pt: 7.5 }, h: .Fixed { pt: 7.5 } })
+                            v.text("wh-ic1", "Copied · ${s.capture_hud_dims}", title_st)
+                        }
+                    }
+                    v.row("wh-ir", ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        hud_pill("wh-in", "Note", false, true, light, p, ty, Msg.WinHud { act: .OpenNote { id: iid } }, mut v)
+                        hud_pill("wh-itd", "To-Do", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_PROMOTE_TODO, id: iid } }, mut v)
+                        hud_pill("wh-ibl", "Blur", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_ANNOTATE, id: iid } }, mut v)
+                        hud_pill("wh-ipn", if pinned { "Pinned" } else { "Pin" }, pinned, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_TOGGLE_PIN, id: iid } }, mut v)
+                        hud_pill("wh-ix", "×", false, false, light, p, ty, Msg.WinHud { act: .BarAction { act: blurb_host.BAR_ACT_DISMISSED, id: iid } }, mut v)
+                    }
+                }
+            }
+            .Toast => {
+                let shell_st = glass_shell_style(theme, p, 20.0, mut v)
+                let beacon = if s.win_hud.toast_agent { p.accent } else { ui.Color.from_rgb(0x34D399, 1.0) }
+                let dot_st = v.style(ui.Style { bg: .Some(beacon), corners: .Circle })
+                v.row("wh-toast", ui.Box { style: shell_st, w: .Fill, h: .Fill, pad: ui.Insets.xy(14.0, 0.0), gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    v.on_click(Msg.WinHud { act: .DismissToast })
+                    v.row("wh-tl", ui.Box { w: .Fill, gap: 9.0, align: .Center }) { mut v =>
+                        v.rect("wh-tdot", ui.Box { style: dot_st, w: .Fixed { pt: 7.5 }, h: .Fixed { pt: 7.5 } })
+                        v.text("wh-ttxt", s.win_hud.toast_msg, title_st)
+                    }
+                    v.text("wh-tx", "×", sub_st)
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_win_note(s: AppState, mut v: ui.View<Msg>) {
+    let theme = ThemePreset.from_str(s.store.theme)
+    let p = theme.palette()
+    let ty = TypeScale.for_font_platform(s.store.font, s.has_geist, true)
+    let light = theme.uses_light_glass()
+    let shell_st = glass_shell_style(theme, p, 18.0, mut v)
+    let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    let well_st = v.style(ui.Style {
+        bg: .Some(if light { ui.Color.from_rgb(0x000000, 0.05) } else { ui.Color.from_rgb(0xFFFFFF, 0.07) })
+        border: .Some(if light { ui.Color.from_rgb(0x000000, 0.12) } else { ui.Color.from_rgb(0xFFFFFF, 0.14) })
+        border_w: 1.0
+        radius: 10.0
+        corners: .Squircle
+        pad: ui.Insets.xy(10.0, 0.0)
+    })
+    let in_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        pad: ui.Insets.xy(2.0, 7.0)
+        color: .Some(if light { ui.Color.from_rgb(0x16181E, 0.96) } else { ui.Color.from_rgb(0xF6F8FC, 0.96) })
+        font: ty.body
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 7.0
+        corners: .Squircle
+        clip_children: true
+    })
+
+    v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.WinHud { act: .CloseNote })
+    v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.WinHud { act: .SubmitNote })
+
+    v.col("wn-root", ui.Box { style: clear_st, w: .Fill, h: .Fill, pad: ui.Insets.all(14.0), align: .Center, justify: .Center }) { mut v =>
+        v.row("wn-bar", ui.Box { style: shell_st, w: .Fill, h: .Fill, pad: ui.Insets.xy(12.0, 0.0), gap: 10.0, align: .Center }) { mut v =>
+            let iid = s.win_hud.note_item_id
+            if iid > 0 && has_uploaded_id(s.win_hud.note_thumbs, iid) {
+                v.row("wn-th", ui.Box { style: thumb_st, w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.image("wn-im-$iid", ui.Size { w: 44.0, h: 32.0 }, ui.ImageId { raw: item_thumb_slot(iid).to_u32() })
+                }
+            }
+            v.row("wn-w", ui.Box { style: well_st, w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
+                v.field("wn-f", "Add a note (#tags)…", s.win_hud.note_draft, ui.FieldSpec { style: in_st, w: .Fill }, { move next => Msg.WinHud { act: .NoteDraftChange { value: move next } } })
+                v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.WinHud { act: .SubmitNote })
+            }
+            hud_pill("wn-sv", "Save", false, true, light, p, ty, Msg.WinHud { act: .SubmitNote }, mut v)
+            hud_pill("wn-x", "×", false, false, light, p, ty, Msg.WinHud { act: .CloseNote }, mut v)
+        }
+    }
+}
+
+pub fn resolve_geist_fonts() -> Option<(str, str)> needs { std.sys.Fs, blurb_host.SystemHost } {
+    let exe = blurb_host.exe_dir()
+    let dirs: Vec<str> = []
+    if !exe.is_empty() {
+        dirs.push("$exe/fonts")
+        dirs.push("$exe/../Resources/fonts")
+    }
+    dirs.push("assets/fonts")
+    dirs.push("blurb-blood/assets/fonts")
+    for d in dirs {
+        let reg = "$d/geist.ttf"
+        let mono = "$d/geist-mono.ttf"
+        let ok = try { std.sys.Fs.exists(reg)? && std.sys.Fs.exists(mono)? } catch { std.sys.IoError { .. } => false }
+        if ok { return .Some((reg, mono)) }
+    }
+    .None
+}
+
+pub fn sync_win_hud_textures(mut state: AppState, hud_h: u64, note_h: u64) -> (bool, bool) needs { std.sys.Fs, ui.WindowHost } {
+    let inv_hud = false
+    let inv_note = false
+    if hud_h != state.win_hud.last_hud_h {
+        state.win_hud.last_hud_h = hud_h
+        state.win_hud.hud_thumbs = []
+    }
+    if hud_h != 0 && state.win_hud.open {
+        for item in state.store.items {
+            if item.image_path is .Some(path) && !path.is_empty() && !has_uploaded_id(state.win_hud.hud_thumbs, item.id) {
+                if upload_png_texture(hud_h, item_thumb_slot(item.id), path) {
+                    state.win_hud.hud_thumbs.push(item.id)
+                    inv_hud = true
+                }
+            }
+        }
+    }
+    if note_h != state.win_hud.last_note_h {
+        state.win_hud.last_note_h = note_h
+        state.win_hud.note_thumbs = []
+    }
+    if note_h != 0 && state.win_hud.note_open {
+        let nid = state.win_hud.note_item_id
+        if nid > 0 && !has_uploaded_id(state.win_hud.note_thumbs, nid) {
+            if find_item_image(state, nid) is .Some(path) {
+                if upload_png_texture(note_h, item_thumb_slot(nid), path) {
+                    state.win_hud.note_thumbs.push(nid)
+                    inv_note = true
+                }
+            }
+        }
+    }
+    (inv_hud, inv_note)
+}

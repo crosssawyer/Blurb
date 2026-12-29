@@ -187,6 +187,18 @@ uint64_t blurb_mac_is_windows(void) {
     return 1;
 }
 
+uint64_t blurb_mac_exe_dir(uint8_t *out, uint64_t cap) {
+    if (!out || cap == 0) return 0;
+    wchar_t wpath[MAX_PATH] = {0};
+    DWORD n = GetModuleFileNameW(NULL, wpath, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return 0;
+    wchar_t *slash = wcsrchr(wpath, L'\\');
+    if (!slash) slash = wcsrchr(wpath, L'/');
+    if (slash) *slash = L'\0';
+    int u8 = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, (char *)out, (int)cap, NULL, NULL);
+    return (u8 > 1) ? (uint64_t)(u8 - 1) : 0;
+}
+
 uint64_t blurb_mac_reveal_path(const uint8_t *path, uint64_t path_len, uint64_t select_file) {
     wchar_t *w = win_utf8_to_wide(path, path_len);
     if (!w) return 0;
@@ -232,10 +244,12 @@ uint64_t blurb_mac_cursor_display(double *out, uint64_t cap) {
     UINT dx = 96, dy = 96;
     if (GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &dx, &dy) != S_OK || dx == 0) dx = 96;
     double scale = (double)dx / 96.0;
-    out[0] = (double)mi.rcMonitor.left / scale;
-    out[1] = (double)mi.rcMonitor.top / scale;
-    out[2] = (double)(mi.rcMonitor.right - mi.rcMonitor.left) / scale;
-    out[3] = (double)(mi.rcMonitor.bottom - mi.rcMonitor.top) / scale;
+    // Match pkg/ui/win/shell_win.c ui_win_resolve_panel_origin:
+    // origin (left, top) is monitor work-area pixel origin, and width/height are logical points!
+    out[0] = (double)mi.rcWork.left;
+    out[1] = (double)mi.rcWork.top;
+    out[2] = (double)(mi.rcWork.right - mi.rcWork.left) / scale;
+    out[3] = (double)(mi.rcWork.bottom - mi.rcWork.top) / scale;
     out[4] = 0.0;
     out[5] = scale;
     out[6] = 0.0;

@@ -24,6 +24,7 @@ uint64_t blurb_mac_request_ax(void);
 uint64_t blurb_mac_activate_app(void);
 uint64_t blurb_mac_attach_console(void);
 uint64_t blurb_mac_is_windows(void);
+uint64_t blurb_mac_exe_dir(uint8_t *out, uint64_t cap);
 
 // ---- Multi-display cursor tracking ----
 // Writes [frame_x, frame_y, frame_w, frame_h, safe_top, scale, has_notch] into out (cap >= 7).

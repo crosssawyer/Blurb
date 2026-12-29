@@ -54,11 +54,49 @@ pub fn sync_native_burst(s: AppState) needs { blurb_host.BarHost } {
     blurb_host.bar_set_burst(ids.view_of(), pins.view_of(), paths)
 }
 
-pub fn present_native_bar(s: AppState, active_id: u64, force_stack: bool, open_tray: bool) needs { blurb_host.BarHost } {
-    sync_native_burst(s)
-    let theme = ThemePreset.from_str(s.store.theme)
-    let accent = theme.accent_hex()
-    let light_g = theme.uses_light_glass()
+pub fn hide_platform_hud(mut s: AppState) needs { blurb_host.BarHost } {
+    if s.is_windows {
+        s.win_hud.open = false
+        s.win_hud.tray_open = false
+        s.win_hud.note_open = false
+        s.win_hud.expires_ms = 0
+    } else {
+        let _ = blurb_host.BarHost.hide()
+        let _ = blurb_host.BarHost.hide_stack()
+    }
+}
+
+pub fn open_platform_note(mut s: AppState, item_id: u64) needs { blurb_host.SystemHost, blurb_host.BarHost } {
+    if s.is_windows {
+        let d = blurb_host.cursor_display()
+        s.win_hud.disp_x = d.x; s.win_hud.disp_y = d.y; s.win_hud.disp_w = d.w; s.win_hud.disp_h = d.h
+        s.win_hud.open = false
+        s.win_hud.note_open = true
+        s.win_hud.note_item_id = item_id
+        s.win_hud.note_draft = ""
+        s.win_hud.expires_ms = 0
+    } else {
+        let th = ThemePreset.from_str(s.store.theme)
+        let _ = blurb_host.BarHost.open_note(item_id, bar_pos_mode(s), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+    }
+}
+
+pub fn show_platform_toast(mut s: AppState, msg: str, is_agent: bool) needs { blurb_host.SystemHost, blurb_host.BarHost } {
+    if s.is_windows {
+        let d = blurb_host.cursor_display()
+        s.win_hud.disp_x = d.x; s.win_hud.disp_y = d.y; s.win_hud.disp_w = d.w; s.win_hud.disp_h = d.h
+        s.win_hud.open = true
+        s.win_hud.mode = .Toast
+        s.win_hud.toast_msg = msg.clone()
+        s.win_hud.toast_agent = is_agent
+        s.win_hud.expires_ms = blurb_host.SystemHost.epoch_ms() + 3200
+    } else {
+        let th = ThemePreset.from_str(s.store.theme)
+        blurb_host.bar_show_toast(msg, is_agent, bar_pos_mode(s), th.accent_hex(), bar_style_flags(s, th.uses_light_glass()))
+    }
+}
+
+pub fn present_native_bar(mut s: AppState, active_id: u64, force_stack: bool, open_tray: bool) needs { blurb_host.SystemHost, blurb_host.BarHost } {
     let png_path = ""
     let dims = s.capture_hud_dims.clone()
     let src_app = s.capture_hud_src.clone()
@@ -71,6 +109,30 @@ pub fn present_native_bar(s: AppState, active_id: u64, force_stack: bool, open_t
             }
         }
     }
+    s.capture_hud_dims = dims.clone()
+    s.capture_hud_src = src_app.clone()
+
+    if s.is_windows {
+        let d = blurb_host.cursor_display()
+        s.win_hud.disp_x = d.x; s.win_hud.disp_y = d.y; s.win_hud.disp_w = d.w; s.win_hud.disp_h = d.h
+        s.win_hud.active_id = active_id
+        s.win_hud.mode = if force_stack || s.store.capture_ui_style == .FloatingStack { .Stack } else { .Island }
+        s.win_hud.tray_open = open_tray
+        s.win_hud.note_open = false
+        s.win_hud.open = true
+        let pinned = stack_is_pinned(s.pin_stack, active_id)
+        if s.store.auto_hide_secs > 0 && !pinned && !open_tray {
+            s.win_hud.expires_ms = blurb_host.SystemHost.epoch_ms() + s.store.auto_hide_secs * 1000
+        } else {
+            s.win_hud.expires_ms = 0
+        }
+        return
+    }
+
+    sync_native_burst(s)
+    let theme = ThemePreset.from_str(s.store.theme)
+    let accent = theme.accent_hex()
+    let light_g = theme.uses_light_glass()
     let sc = if s.pin_stack.item_ids.is_empty() { 1 } else { s.pin_stack.item_ids.len() }
     let si = if s.pin_stack.selected_idx < sc { s.pin_stack.selected_idx } else { 0 }
     let active_pin_bit: u64 = if stack_is_pinned(s.pin_stack, active_id) { 16 } else { 0 }
@@ -167,11 +229,10 @@ pub fn finalize_captured_file(
     }
     stack_push_burst(mut s.pin_stack, item.id, active_session)
     s.floating_hud_open = true
-    present_native_bar(s, item.id, from_ui_mode, false)
+    present_native_bar(mut s, item.id, from_ui_mode, false)
     if from_ui_mode {
-        // Flow A: immediately spring open Quick Note focused for typing or macOS Dictation!
-        let th = ThemePreset.from_str(s.store.theme)
-        let _ = blurb_host.BarHost.open_note(item.id, bar_pos_mode(s), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+        // Flow A: immediately spring open Quick Note focused for typing or Dictation!
+        open_platform_note(mut s, item.id)
     }
     s.dirty = true
 }
@@ -209,7 +270,7 @@ pub fn handle_bar_action(mut state: AppState, bar_act: u64, bid: u64, note_raw: 
         if state.ui_mode_active {
             state.ui_mode_active = false
             let show_id = if bid > 0 { bid } else if !state.pin_stack.item_ids.is_empty() { state.pin_stack.item_ids[0] } else { state.capture_hud_id }
-            present_native_bar(state, show_id, true, true)
+            present_native_bar(mut state, show_id, true, true)
         }
     } else if bar_act == blurb_host.BAR_ACT_UI_MODE {
         start_ui_mode(mut state)
@@ -269,7 +330,7 @@ pub fn handle_bar_action(mut state: AppState, bar_act: u64, bid: u64, note_raw: 
             state.pin_stack.selected_idx = (state.pin_stack.selected_idx + 1) % state.pin_stack.item_ids.len()
             let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
             state.capture_hud_id = nxt_id
-            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            present_native_bar(mut state, nxt_id, state.store.capture_ui_style == .FloatingStack, state.win_hud.tray_open)
             trigger_cue(.Thock, state.store)
         }
     } else if bar_act == blurb_host.BAR_ACT_CYCLE_PREV {
@@ -278,48 +339,51 @@ pub fn handle_bar_action(mut state: AppState, bar_act: u64, bid: u64, note_raw: 
             state.pin_stack.selected_idx = if state.pin_stack.selected_idx == 0 { n - 1 } else { state.pin_stack.selected_idx - 1 }
             let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
             state.capture_hud_id = nxt_id
-            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            present_native_bar(mut state, nxt_id, state.store.capture_ui_style == .FloatingStack, state.win_hud.tray_open)
             trigger_cue(.Thock, state.store)
         }
     } else if bar_act == blurb_host.BAR_ACT_TOGGLE_PIN {
         let _ = stack_toggle_pin_id(mut state.pin_stack, bid)
         sync_native_burst(state)
+        if state.is_windows && stack_is_pinned(state.pin_stack, bid) { state.win_hud.expires_ms = 0 }
         trigger_cue(.Pin, state.store)
+        inv = true
     } else if bar_act == blurb_host.BAR_ACT_POP_ITEM {
         if stack_pop_id(mut state.pin_stack, bid) {
             let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
             state.capture_hud_id = nxt_id
-            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            present_native_bar(mut state, nxt_id, state.store.capture_ui_style == .FloatingStack, state.win_hud.tray_open)
             trigger_cue(.Thock, state.store)
         } else {
             state.floating_hud_open = false
             state.ui_mode_active = false
-            let _ = blurb_host.BarHost.hide()
-            let _ = blurb_host.BarHost.hide_stack()
+            hide_platform_hud(mut state)
             trigger_cue(.Tick, state.store)
         }
+        inv = true
     } else if bar_act == blurb_host.BAR_ACT_SELECT_ITEM {
         let n = state.pin_stack.item_ids.len()
         for i in 0..n {
             if state.pin_stack.item_ids[i] == bid {
                 state.pin_stack.selected_idx = i
                 state.capture_hud_id = bid
-                present_native_bar(state, bid, state.store.capture_ui_style == .FloatingStack, false)
+                present_native_bar(mut state, bid, state.store.capture_ui_style == .FloatingStack, state.win_hud.tray_open)
                 trigger_cue(.Tick, state.store)
+                inv = true
             }
         }
     } else if bar_act == blurb_host.BAR_ACT_CLEAR_UNPINNED {
         if stack_clear_unpinned(mut state.pin_stack) {
             let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
             state.capture_hud_id = nxt_id
-            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            present_native_bar(mut state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
         } else {
             state.floating_hud_open = false
             state.ui_mode_active = false
-            let _ = blurb_host.BarHost.hide()
-            let _ = blurb_host.BarHost.hide_stack()
+            hide_platform_hud(mut state)
         }
         trigger_cue(.Tick, state.store)
+        inv = true
     } else if bar_act == blurb_host.BAR_ACT_OPEN_INBOX {
         state.main_open = true
         state.page = .Inbox
@@ -330,6 +394,8 @@ pub fn handle_bar_action(mut state: AppState, bar_act: u64, bid: u64, note_raw: 
         state.floating_hud_open = false
         state.pin_stack.open = false
         state.ui_mode_active = false
+        hide_platform_hud(mut state)
+        inv = true
     } else if bar_act == blurb_host.BAR_ACT_SET_DOCK {
         state.store.pin_dock = PinDock.from_index(bid)
         let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }

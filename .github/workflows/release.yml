@@ -93,7 +93,9 @@ jobs:
           mkdir -p dist/win-stage ../release-out
           "$BLOOD" --db "$DB" build --release cmd/blurb -o dist/win-stage/Blurb.exe
           python scripts/patch-win-gui.py dist/win-stage/Blurb.exe
-          "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${TAG}-windows-x64.zip" -C dist/win-stage Blurb.exe
+          mkdir -p dist/win-stage/fonts
+          cp assets/fonts/*.ttf dist/win-stage/fonts/
+          "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${TAG}-windows-x64.zip" -C dist/win-stage Blurb.exe fonts
           ls -lh ../release-out
 
       - uses: actions/upload-artifact@v4
@@ -129,10 +131,10 @@ jobs:
           Blurb **${TAG}** is built natively in **[Blood](https://github.com/anomalyco/blood)** with macOS **Clear Liquid Glass / AppKit** and **Windows 11 Win32 Obsidian Acrylic** backends — no Electron, no webview, \`0.0%\` idle CPU, and \`1.5 MB–2.7 MB\` downloads.
 
           ### Highlights in ${TAG}
-          - **Windows 11 Native Parity Overhaul** — Eliminated the background Command Prompt window (\`IMAGE_SUBSYSTEM_WINDOWS_GUI\` PE patch with full CLI & piped MCP support), fixed native \`─ □ ✕\` titlebar overlap so **Settings** & **Snap** are 100% clickable, upgraded Windows typography to crisp \`Segoe UI Variable Text\`, and built a full high-DPI **Windows 11 Obsidian Acrylic Floating Stack** & **Sculpted Island HUD** with real WIC PNG live previews, hover 5-corner dock, expandable Burst Tray, and inline quick-note editor.
-          - **Sparkle-Style In-App Update Banner & Checker** — Quiet background + on-demand **Check Now** in **Settings → General** against GitHub Releases with proper semver comparison and a dismissible Liquid Glass update banner.
-          - **1-Click Checkboxes** — Non-todo Snaps now use an explicit \`+ To-Do\` button so checkboxes always toggle on the first click.
-          - **Optional To-Dos → Clean Dated Snaps History Mode**, **OS-Wide Hybrid UI Mode (\`⌥⇧U\`) & Copy for Agent (\`G\`)**, **Clear Liquid Glass Floating Stack**, **Sculpted MacBook Notch**, and **Aperture Spark Icon**.
+          - **True GPU Liquid Glass Floating Stack, Island HUD & Quick-Note Bar on Windows 11** — Replaced Win32 GDI previews with pure Blood \`pkg/ui\` D3D12 + DirectComposition Liquid Glass windows (\`WindowKind.OverlayHud\` & \`WindowKind.FloatingPanel\`) — identical optical \`ui.GlassRim\`, \`.Squircle\` geometry, GPU-filtered live screenshot previews, 5-corner dock, expandable Burst Tray, and inline Quick Note matching macOS & Blood Hex.
+          - **Bundled Geist & Geist Mono Typography** — Ships variable \`geist.ttf\` + \`geist-mono.ttf\` (\`104 KB\`) registered via CoreText on macOS and DirectWrite ClearType on Windows for razor-sharp typography everywhere.
+          - **1-Tap Clickable Windows Titlebars** — Matches Hex's \`36pt\` Windows unified drag caption layout so **UI Mode**, **Settings**, **Snap**, **Skip**, and **Annotate** buttons sit cleanly below the \`HTCAPTION\` zone and click on the first tap.
+          - **Sparkle-Style Update Banner, Zero Windows Console Window & 1-Click Checkboxes** — Quiet GitHub Releases update checker, \`WINDOWS_GUI\` subsystem patch, and clean \`+ To-Do\` actions on non-todo Snaps.
 
           ### Downloads
           - **macOS (Apple Silicon · macOS 13+)**: \`Blurb-${TAG}-macos-arm64.dmg\` or \`Blurb-${TAG}-macos-arm64.zip\`

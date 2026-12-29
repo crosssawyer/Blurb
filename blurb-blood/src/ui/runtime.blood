@@ -160,6 +160,13 @@ pub fn run_gui() -> u8 needs {
     let update_manual = false
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
+    if resolve_geist_fonts() is .Some((g_reg, g_mono)) {
+        runner.font(FACE_GEIST_REG, g_reg.clone(), 0u8)
+        runner.font(FACE_GEIST_MED, g_reg.clone(), 1u8)
+        runner.font(FACE_GEIST_SEMI, g_reg.clone(), 2u8)
+        runner.font(FACE_GEIST_MONO, g_mono, 0u8)
+        state.has_geist = true
+    }
     // Event-driven 0% idle CPU sleep (hotkeys, status bar, reticle & floating surfaces wake instantly!)
     runner.set_idle_wait_ms(1000)
     runner.set_quit_policy(ui.app.QuitPolicy.Explicit)
@@ -195,8 +202,52 @@ pub fn run_gui() -> u8 needs {
                     },
                 )
             }
+            if s.is_windows && s.win_hud.open {
+                let (hsz, horg) = win_hud_geometry(s)
+                let win_theme = ThemePreset.from_str(s.store.theme).kit_theme()
+                sh.window_with(
+                    WinId.Hud,
+                    "Blurb Preview",
+                    ui.app.WindowSpec {
+                        kind: ui.app.WindowKind.OverlayHud {
+                            size: hsz
+                            origin: .Some(horg)
+                            ignores_mouse: false
+                            level: ui.WindowLevel.Status
+                            close: ui.app.ClosePolicy.Hide
+                            visible: true
+                        }
+                        theme: win_theme
+                    },
+                )
+            }
+            if s.is_windows && s.win_hud.note_open {
+                let (nsz, norg) = win_note_geometry(s)
+                let win_theme = ThemePreset.from_str(s.store.theme).kit_theme()
+                sh.window_with(
+                    WinId.Note,
+                    "Blurb Note",
+                    ui.app.WindowSpec {
+                        kind: ui.app.WindowKind.FloatingPanel {
+                            size: nsz
+                            origin: .Some(norg)
+                            focus: ui.PanelFocus.Activating
+                            ignores_mouse: false
+                            close: ui.app.ClosePolicy.Hide
+                            visible: true
+                        }
+                        theme: win_theme
+                    },
+                )
+            }
         },
-        { _win, s, mut v => draw(s, mut v) },
+        { win, s, mut v =>
+            match win {
+                .Main => draw(s, mut v)
+                .Hud => draw_win_hud(s, mut v)
+                .Note => draw_win_note(s, mut v)
+            }
+        },
         { mut s, move msg, mut _cmds =>
             s.now_unix = unix_now()
             let prev_hud_gen = s.hud_reveal_gen
@@ -208,13 +259,20 @@ pub fn run_gui() -> u8 needs {
 
             // Trigger our native Liquid Glass Bar or minimal Square Floating Stack!
             if s.hud_reveal_gen != prev_hud_gen {
-                present_native_bar(s, s.capture_hud_id, false, false)
+                present_native_bar(mut s, s.capture_hud_id, false, false)
             } else if s.pin_reveal_gen != prev_pin_gen {
                 let pid = if !s.pin_stack.item_ids.is_empty() { s.pin_stack.item_ids[0] } else { s.capture_hud_id }
-                present_native_bar(s, pid, true, false)
+                present_native_bar(mut s, pid, true, false)
             } else if (was_hud_open && !s.floating_hud_open) || (was_pin_open && !s.pin_stack.open) {
-                let _ = blurb_host.BarHost.hide()
-                let _ = blurb_host.BarHost.hide_stack()
+                hide_platform_hud(mut s)
+            }
+            if s.win_hud.pending_act != 0 {
+                let wa = s.win_hud.pending_act
+                let wid = s.win_hud.pending_id
+                let wtxt = std.mem.take(mut s.win_hud.pending_txt)
+                s.win_hud.pending_act = 0
+                s.win_hud.pending_id = 0
+                let _ = handle_bar_action(mut s, wa, wid, wtxt)
             }
 
             let cue_opt = std.mem.take(mut s.pending_cue)
@@ -316,8 +374,7 @@ pub fn run_gui() -> u8 needs {
                     state.banner_gen += 1
                     state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 3600
                     state.banner_remaining = 1.0
-                    let th = ThemePreset.from_str(state.store.theme)
-                    blurb_host.bar_show_toast(msg, true, bar_pos_mode(state), th.accent_hex(), bar_style_flags(state, th.uses_light_glass()))
+                    show_platform_toast(mut state, msg, true)
                     trigger_cue(.Check, state.store)
                 }
                 runner.invalidate(WinId.Main)
@@ -338,6 +395,11 @@ pub fn run_gui() -> u8 needs {
                 state.banner_remaining = rem
                 runner.invalidate(WinId.Main)
             }
+        }
+        if state.is_windows && state.win_hud.open && state.win_hud.expires_ms > 0 && now_ms_tick >= state.win_hud.expires_ms {
+            state.win_hud.open = false
+            state.win_hud.expires_ms = 0
+            runner.invalidate(WinId.Main)
         }
         let watching_perms = state.perm_watch_until_ms > now_ms_tick || state.update_status == .Checking || state.page == .Onboarding || (state.page == .Settings && state.settings_tab == .Shortcuts)
         let target_ms: u64 = if state.picker_active || state.ui_picker_active || toast_active { 32 } else if watching_perms { 250 } else { 1000 }
@@ -426,7 +488,7 @@ pub fn run_gui() -> u8 needs {
                     let top_id = state.pin_stack.item_ids[0]
                     state.capture_hud_id = top_id
                     state.floating_hud_open = true
-                    present_native_bar(state, top_id, true, true)
+                    present_native_bar(mut state, top_id, true, true)
                     trigger_cue(.PopOff, state.store)
                 }
             }
@@ -441,17 +503,15 @@ pub fn run_gui() -> u8 needs {
                 } else if msg == "snap" {
                     start_capture(mut state)
                 } else if msg == "note" {
-                    let th = ThemePreset.from_str(state.store.theme)
-                    let _ = blurb_host.BarHost.open_note(0, bar_pos_mode(state), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+                    open_platform_note(mut state, 0)
                 } else if msg == "inbox" {
                     state.main_open = true
                     state.page = .Inbox
                     let _ = blurb_host.SystemHost.activate_app()
                     runner.invalidate(WinId.Main)
                 } else if msg.starts_with("notify ") && msg.len() > 7 {
-                    let th = ThemePreset.from_str(state.store.theme)
                     let toast = msg[7..msg.len()].clone()
-                    blurb_host.bar_show_toast(toast, true, bar_pos_mode(state), th.accent_hex(), bar_style_flags(state, th.uses_light_glass()))
+                    show_platform_toast(mut state, toast, true)
                     trigger_cue(.PopOff, state.store)
                 }
             }
@@ -499,13 +559,12 @@ pub fn run_gui() -> u8 needs {
             if slot == blurb_host.HK_SLOT_CAPTURE {
                 start_capture(mut state)
             } else if slot == blurb_host.HK_SLOT_QUICK_NOTE {
-                let th = ThemePreset.from_str(state.store.theme)
                 let note_iid = if (state.floating_hud_open || state.pin_stack.open) && state.capture_hud_id > 0 {
                     state.capture_hud_id
                 } else {
                     0
                 }
-                let _ = blurb_host.BarHost.open_note(note_iid, bar_pos_mode(state), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+                open_platform_note(mut state, note_iid)
                 trigger_cue(.PopOff, state.store)
             } else if slot == blurb_host.HK_SLOT_TOGGLE_INBOX {
                 state.main_open = !state.main_open
@@ -542,8 +601,7 @@ pub fn run_gui() -> u8 needs {
             if cmd == blurb_host.STATUS_CMD_CAPTURE {
                 start_capture(mut state)
             } else if cmd == blurb_host.STATUS_CMD_QUICK_NOTE {
-                let th = ThemePreset.from_str(state.store.theme)
-                let _ = blurb_host.BarHost.open_note(0, bar_pos_mode(state), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+                open_platform_note(mut state, 0)
                 trigger_cue(.PopOff, state.store)
             } else if cmd == blurb_host.STATUS_CMD_OPEN_INBOX {
                 state.main_open = true
@@ -556,7 +614,7 @@ pub fn run_gui() -> u8 needs {
                 let _ = blurb_host.SystemHost.activate_app()
                 runner.invalidate(WinId.Main)
             } else if cmd == blurb_host.STATUS_CMD_SHOW_HUD {
-                present_native_bar(state, state.capture_hud_id, false, false)
+                present_native_bar(mut state, state.capture_hud_id, false, false)
                 trigger_cue(.PopOff, state.store)
             } else if cmd == blurb_host.STATUS_CMD_QUIT {
                 runner.request_quit()
@@ -592,11 +650,16 @@ pub fn run_gui() -> u8 needs {
                 }
             }
         }
+        if state.is_windows && (state.win_hud.open || state.win_hud.note_open) {
+            let (ih, ino) = sync_win_hud_textures(mut state, runner.window_handle(WinId.Hud), runner.window_handle(WinId.Note))
+            if ih { runner.invalidate(WinId.Hud) }
+            if ino { runner.invalidate(WinId.Note) }
+        }
     }
     0
 }
 
-pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.WindowHost, blurb_host.BarHost } {
+pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.WindowHost, blurb_host.SystemHost, blurb_host.BarHost } {
     let _ = try { std.sys.Fs.make_dir_all(out_dir)?; true } catch { std.sys.IoError { .. } => false }
     let store = StoreData {
         hud_position: .Notch
@@ -614,6 +677,13 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
     state.capture_hud_src = "Captured from Chrome"
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
+    if resolve_geist_fonts() is .Some((g_reg, g_mono)) {
+        runner.font(FACE_GEIST_REG, g_reg.clone(), 0u8)
+        runner.font(FACE_GEIST_MED, g_reg.clone(), 1u8)
+        runner.font(FACE_GEIST_SEMI, g_reg.clone(), 2u8)
+        runner.font(FACE_GEIST_MONO, g_mono, 0u8)
+        state.has_geist = true
+    }
     runner.set_idle_wait_ms(16)
 
     let step: u64 = 0

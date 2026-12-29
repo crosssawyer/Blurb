@@ -3,6 +3,8 @@ namespace blurb
 @derive(Copy, Eq, Show)
 pub enum WinId {
     Main
+    Hud
+    Note
 }
 
 @derive(Copy, Eq, Show)
@@ -228,6 +230,7 @@ pub struct AppState {
     pub pending_update_check: bool = false
     pub has_geist: bool = false
     pub is_windows: bool = false
+    pub win_hud: WinHudState = WinHudState {}
     pub grain_ready: bool = false
     pub main_thumbs: Vec<u64> = []
     pub status_banner: str = ""
@@ -326,6 +329,7 @@ pub enum Msg {
     OnboardingBack
     OnboardingFinish
     WizardTestDrag
+    WinHud { act: WinHudAct }
 }
 
 pub fn AppState.initial(move store: StoreData, now_unix: u64, data_folder_label: str) -> AppState {
@@ -353,7 +357,7 @@ priv fn push_pin_id(mut ps: PinStackState, id: u64) {
     ps.pinned_hold = true
 }
 
-priv fn find_item_image(s: AppState, id: u64) -> Option<str> {
+pub fn find_item_image(s: AppState, id: u64) -> Option<str> {
     for item in s.store.items {
         if item.id == id {
             if item.image_path is .Some(p) && !p.is_empty() {
@@ -790,5 +794,6 @@ pub fn reduce(mut s: AppState, move msg: Msg) {
             s.wizard_drag_tested = true
             s.pending_cue = .Some(.PopOff)
         }
+        .WinHud { act } => reduce_win_hud(mut s, move act)
     }
 }

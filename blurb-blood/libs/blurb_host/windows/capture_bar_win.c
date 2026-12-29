@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "blurb_host.h"
-#include "win_internal.h"
 
 // ---- Native Win32 High-DPI Region Capture & UI Mode Overlay + WIC PNG Encode/Decode ----
 static _Atomic int g_pick_state = 0; // 0=idle, 1=open, 2=done, 3=cancelled
@@ -305,66 +304,6 @@ static int win_save_bgra_png(const uint8_t *bgra, UINT w, UINT h, const wchar_t 
     return ok;
 }
 
-HBITMAP blurb_win_load_png(const char *utf8_path, int *out_w, int *out_h) {
-    if (out_w) *out_w = 0;
-    if (out_h) *out_h = 0;
-    if (!utf8_path || !utf8_path[0]) return NULL;
-    int wn = MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, NULL, 0);
-    if (wn <= 1) return NULL;
-    wchar_t *wpath = (wchar_t *)calloc((size_t)wn, sizeof(wchar_t));
-    if (!wpath) return NULL;
-    MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wpath, wn);
-
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
-    BOOL didInit = SUCCEEDED(hr);
-    IWICImagingFactory *fac = NULL;
-    IWICBitmapDecoder *dec = NULL;
-    IWICBitmapFrameDecode *frame = NULL;
-    IWICFormatConverter *conv = NULL;
-    HBITMAP hbmp = NULL;
-
-    if (SUCCEEDED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
-            &IID_IWICImagingFactory, (void **)&fac)) && fac) {
-        if (SUCCEEDED(IWICImagingFactory_CreateDecoderFromFilename(fac, wpath, NULL, GENERIC_READ,
-                WICDecodeMetadataCacheOnLoad, &dec)) &&
-            SUCCEEDED(IWICBitmapDecoder_GetFrame(dec, 0, &frame)) &&
-            SUCCEEDED(IWICImagingFactory_CreateFormatConverter(fac, &conv)) &&
-            SUCCEEDED(IWICFormatConverter_Initialize(conv, (IWICBitmapSource *)frame,
-                &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom))) {
-            UINT w = 0, h = 0;
-            if (SUCCEEDED(IWICFormatConverter_GetSize(conv, &w, &h)) && w > 0 && h > 0 && w <= 8192 && h <= 8192) {
-                BITMAPINFO bi = {0};
-                bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bi.bmiHeader.biWidth = (LONG)w;
-                bi.bmiHeader.biHeight = -(LONG)h;
-                bi.bmiHeader.biPlanes = 1;
-                bi.bmiHeader.biBitCount = 32;
-                bi.bmiHeader.biCompression = BI_RGB;
-                void *bits = NULL;
-                HDC sdc = GetDC(NULL);
-                hbmp = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-                ReleaseDC(NULL, sdc);
-                if (hbmp && bits) {
-                    if (SUCCEEDED(IWICFormatConverter_CopyPixels(conv, NULL, w * 4u, w * h * 4u, (BYTE *)bits))) {
-                        if (out_w) *out_w = (int)w;
-                        if (out_h) *out_h = (int)h;
-                    } else {
-                        DeleteObject(hbmp);
-                        hbmp = NULL;
-                    }
-                }
-            }
-        }
-    }
-    if (conv) IWICFormatConverter_Release(conv);
-    if (frame) IWICBitmapFrameDecode_Release(frame);
-    if (dec) IWICBitmapDecoder_Release(dec);
-    if (fac) IWICImagingFactory_Release(fac);
-    if (didInit) CoUninitialize();
-    free(wpath);
-    return hbmp;
-}
-
 uint64_t blurb_mac_capture_rect_png(
     uint64_t display_id, double x, double y, double w, double h,
     const uint8_t *out_path, uint64_t out_len, uint64_t *out_wh, uint64_t wh_cap
@@ -408,49 +347,28 @@ uint64_t blurb_mac_capture_rect_png(
     return saved ? 1 : 0;
 }
 
-void blurb_win_blend_rect(HDC hdc, RECT r, COLORREF col, BYTE alpha) {
-    int w = r.right - r.left, h = r.bottom - r.top;
-    if (w <= 0 || h <= 0) return;
-    HDC tmp = CreateCompatibleDC(hdc);
-    BITMAPINFO bi = {0};
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = 1; bi.bmiHeader.biHeight = -1;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    HBITMAP px = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (px && bits) {
-        uint8_t *p = (uint8_t *)bits;
-        p[0] = (uint8_t)((GetBValue(col) * alpha) / 255);
-        p[1] = (uint8_t)((GetGValue(col) * alpha) / 255);
-        p[2] = (uint8_t)((GetRValue(col) * alpha) / 255);
-        p[3] = alpha;
-        HGDIOBJ ob = SelectObject(tmp, px);
-        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-        AlphaBlend(hdc, r.left, r.top, w, h, tmp, 0, 0, 1, 1, bf);
-        SelectObject(tmp, ob);
-        DeleteObject(px);
-    }
-    DeleteDC(tmp);
+// Floating Stack, Island HUD, Quick Note & Toasts on Windows are rendered directly by Blood's
+// native D3D12 + DirectComposition GPU Liquid Glass engine (`WinId.Hud` / `WinId.Note` in `win_hud.blood`).
+// These thin stubs satisfy the shared cross-platform `BarHost` FFI table cleanly.
+uint64_t blurb_mac_stack_set_burst(const uint64_t *a, uint64_t b, const uint64_t *c, uint64_t d, const uint8_t *e, uint64_t f) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return 1;
 }
-
-void blurb_win_draw_bmp_fit(HDC hdc, HBITMAP bmp, int bw, int bh, RECT dst) {
-    if (!bmp || bw <= 0 || bh <= 0) return;
-    int dw = dst.right - dst.left, dh = dst.bottom - dst.top;
-    if (dw <= 0 || dh <= 0) return;
-    float s = (float)dw / (float)bw;
-    float sy = (float)dh / (float)bh;
-    if (sy < s) s = sy;
-    int tw = (int)((float)bw * s + 0.5f);
-    int th = (int)((float)bh * s + 0.5f);
-    if (tw < 1) tw = 1;
-    if (th < 1) th = 1;
-    int tx = dst.left + (dw - tw) / 2;
-    int ty = dst.top + (dh - th) / 2;
-    HDC src = CreateCompatibleDC(hdc);
-    HGDIOBJ ob = SelectObject(src, bmp);
-    SetStretchBltMode(hdc, HALFTONE);
-    SetBrushOrgEx(hdc, 0, 0, NULL);
-    StretchBlt(hdc, tx, ty, tw, th, src, 0, 0, bw, bh, SRCCOPY);
-    SelectObject(src, ob);
-    DeleteDC(src);
+uint64_t blurb_mac_bar_show(uint64_t a, const uint8_t *b, uint64_t c, const uint8_t *d, uint64_t e, const uint8_t *f, uint64_t g, uint64_t h, uint64_t i, uint64_t j, uint64_t k, uint64_t l, uint64_t m) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; (void)j; (void)k; (void)l; (void)m; return 1;
 }
+uint64_t blurb_mac_stack_show(uint64_t a, const uint8_t *b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h, uint64_t i) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; return 1;
+}
+uint64_t blurb_mac_bar_show_toast(const uint8_t *a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return 1;
+}
+uint64_t blurb_mac_bar_open_note(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    (void)a; (void)b; (void)c; (void)d; return 1;
+}
+uint64_t blurb_mac_bar_hide(void) { return 1; }
+uint64_t blurb_mac_stack_hide(void) { return 1; }
+uint64_t blurb_mac_bar_poll(uint64_t *a, uint64_t b, uint8_t *c, uint64_t d, uint64_t *e, uint64_t f) {
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return 0;
+}
+uint64_t blurb_mac_bar_snapshot(const uint8_t *a, uint64_t b, uint64_t c) { (void)a; (void)b; (void)c; return 0; }
+uint64_t blurb_mac_stack_snapshot(const uint8_t *a, uint64_t b, uint64_t c) { (void)a; (void)b; (void)c; return 0; }
