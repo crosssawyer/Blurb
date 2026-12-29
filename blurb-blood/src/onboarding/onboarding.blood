@@ -97,17 +97,7 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                 }
                 h_seam(p, "w1-d1", mut v)
                 if s.store.capture_ui_style == .FloatingStack {
-                    draw_setting_row("w1-dk-r", "Corner dock", "Magnetic screen corner or Top Middle (also pushable on hover)", p, ty, mut v) { mut v =>
-                        draw_seg_track("w1-dk", p, mut v) { mut v =>
-                            draw_seg_item("wdk", "wd-0", "TL", s.store.pin_dock == .TopLeft, 8.0, p, ty, Msg.SetPinDock { index: 0 }, mut v)
-                            draw_seg_item("wdk", "wd-1", "Mid", s.store.pin_dock == .BelowNotch, 8.0, p, ty, Msg.SetPinDock { index: 1 }, mut v)
-                            draw_seg_item("wdk", "wd-2", "TR", s.store.pin_dock == .TopRight, 8.0, p, ty, Msg.SetPinDock { index: 2 }, mut v)
-                            draw_seg_item("wdk", "wd-3", "BL", s.store.pin_dock == .BottomLeft, 8.0, p, ty, Msg.SetPinDock { index: 3 }, mut v)
-                            draw_seg_item("wdk", "wd-4", "BR", s.store.pin_dock == .BottomRight, 8.0, p, ty, Msg.SetPinDock { index: 4 }, mut v)
-                        }
-                    }
-                    h_seam(p, "w1-d2", mut v)
-                    draw_setting_row("w1-ps-r", "Stack style", "Clean hover-only pucks or Framed header bar", p, ty, mut v) { mut v =>
+                    draw_setting_row("w1-ps-r", "Stack style", "Clean hover-only pucks or Framed header bar (drag or hover to dock any corner)", p, ty, mut v) { mut v =>
                         draw_seg_track("w1-ps", p, mut v) { mut v =>
                             draw_seg_item("wps", "wps-0", "Clean", s.store.pin_style == .Clean, 10.0, p, ty, Msg.SetPinStyle { index: 0 }, mut v)
                             draw_seg_item("wps", "wps-1", "Framed", s.store.pin_style == .Framed, 10.0, p, ty, Msg.SetPinStyle { index: 1 }, mut v)

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v1.0.0</strong></a>
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v1.1.0</strong></a>
   &nbsp;·&nbsp;
   macOS 13+ (Apple Silicon) &amp; Windows 11 (x64)
   &nbsp;·&nbsp;
@@ -44,12 +44,12 @@ Blurb `v1.0.0` is a complete native rewrite in **[Blood](https://github.com/anom
 ## Install
 
 ### macOS (Apple Silicon · macOS 13+)
-1. Download **`Blurb-v1.0.0-macos-arm64.dmg`** (or **`Blurb-v1.0.0-macos-arm64.zip`**) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download **`Blurb-v1.1.0-macos-arm64.dmg`** (or **`Blurb-v1.1.0-macos-arm64.zip`**) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
-3. On first launch, Blurb’s 4-step **Setup Wizard** guides you through placement (**Floating Stack** or **Classic Notch / Island HUD**), 1-click **Screen Recording** &amp; **Accessibility** permissions (with live emerald confirmation the moment access is granted), and a pull-away drag playground.
+3. On first launch, Blurb’s 4-step **Setup Wizard** guides you through workspace mode (**To-Dos + Snaps** or **Clean Dated Snaps History Only**), preview style (**Floating Stack** or **Classic Notch / Island HUD**), 1-click **Screen Recording** &amp; **Accessibility** permissions (with live emerald confirmation), and a **UI Mode (`⌥⇧U`)** &amp; pull-away drag playground.
 
 ### Windows 11 (x64)
-1. Download **`Blurb-v1.0.0-windows-x64.zip`** from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download **`Blurb-v1.1.0-windows-x64.zip`** (`1.5 MB`) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Extract and launch **`Blurb.exe`** — ships with native Windows 11 **Obsidian Acrylic** Floating Stack, **Sculpted Obsidian Island** HUD, global hotkeys, WIC PNG capture, and system tray integration.
 
 ---

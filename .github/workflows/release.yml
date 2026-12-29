@@ -122,24 +122,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          cat > release-notes.md <<'EOF'
-          ## Blurb v1.0.0 — Rewritten in Blood (macOS & Windows 11)
+          cat > release-notes.md <<EOF
+          ## Blurb ${TAG} — Native Blood Release (macOS & Windows 11)
 
-          Blurb **v1.0.0** is a complete native rewrite in **Blood** with native macOS **Clear Liquid Glass / AppKit** and **Windows 11 Win32 Obsidian Acrylic** backends.
+          Blurb **${TAG}** is built natively in **[Blood](https://github.com/anomalyco/blood)** with macOS **Clear Liquid Glass / AppKit** and **Windows 11 Win32 Obsidian Acrylic** backends — no Electron, no webview, \`0.0%\` idle CPU, and \`1.5 MB–2.7 MB\` downloads.
 
-          ### Highlights
-          - **~6× Smaller & 0.0% Idle CPU** — `~2.1 MB` macOS ZIP (`~2.5 MB` DMG), native event-driven wakeup, zero webview/Electron overhead.
-          - **Clear Liquid Glass Floating Stack & Expandable Burst Tray** — minimal `224×156` default preview square, magnetic 5-corner dock (`1`–`5`), per-card Pin (`P`), smart pop-off (`×`), and active-session Burst Tray (`E`).
-          - **OS-Wide Hybrid UI Mode (`⌥⇧U`)** — snaps directly to live UI & web DOM elements across Chrome, Safari, Arc, Brave, Edge, Electron, and native macOS apps (zero browser extension), plus seamless drag marquee for video frames & canvases.
-          - **Copy for Agent Everywhere (`G`) & MCP `get_review_bundle`** — bundle screenshots, element metadata, and notes into clean Markdown ready to `⌘V` into Antigravity, Claude Code, Cursor, or Codex.
-          - **Sculpted MacBook Notch & Obsidian Island HUD** — authentic pitch-black `#000000` hardware notch pop-out + matching Top/Bottom Island pills in Standard or Compact density.
-          - **GPU Liquid Glass Prism Toasts, Live Permission Confirmation & Aperture Spark Icon** — Metal chromatic-rim in-app toasts, emerald `● Allowed` permission badges with instant live detection, and our new notch-free **Aperture Spark** icon.
-          - **First Native Windows 11 (`x64`) Build** — Win32 Obsidian Acrylic Floating Stack, Sculpted Island HUD, WIC PNG capture, global hotkeys, and system tray.
+          ### Highlights in ${TAG}
+          - **Optional To-Dos → Clean Dated Snaps History Mode** — Turn off To-Dos in **Settings → General** or **Setup Wizard Step 1** for a pure, dated capture history (\`Dec 28, 2026 · 3m ago\`) with larger draggable thumbnails, zero to-do clutter, and instant drag-out / copy / edit / Copy for Agent.
+          - **Setup Wizard UI Mode (\`⌥⇧U\`) Walkthrough** — Streamlined 4-step wizard with a live 3-step **UI Mode** guide and 1-click \`Try UI Mode (⌥⇧U)\` launcher.
+          - **Smooth Dock Gliding** — Eliminated horizontal card jump when snapping the Floating Stack between corners.
+          - **OS-Wide Hybrid UI Mode (\`⌥⇧U\`) & Copy for Agent (\`G\`)** — Snaps magnetically to live web DOM & native UI elements across Chrome, Safari, Arc, Brave, Edge, Electron, and macOS apps (zero browser extension), bundles screenshots + notes into clean Markdown, and exposes \`get_review_bundle\` via MCP.
+          - **Clear Liquid Glass Floating Stack, Sculpted MacBook Notch & Aperture Spark Icon** — Minimal \`224×156\` preview square, expandable Burst Tray, authentic \`#000000\` notch housing, GPU Liquid Glass Prism toasts, and live emerald permission confirmation.
 
           ### Downloads
-          - **macOS (Apple Silicon)**: `Blurb-v1.0.0-macos-arm64.dmg` or `Blurb-v1.0.0-macos-arm64.zip`
-          - **Windows 11 (x64)**: `Blurb-v1.0.0-windows-x64.zip`
-          - Verify integrity with `SHA256SUMS.txt`.
+          - **macOS (Apple Silicon · macOS 13+)**: \`Blurb-${TAG}-macos-arm64.dmg\` or \`Blurb-${TAG}-macos-arm64.zip\`
+          - **Windows 11 (x64)**: \`Blurb-${TAG}-windows-x64.zip\`
+          - Verify integrity with \`SHA256SUMS.txt\`.
           EOF
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" --notes-file release-notes.md --latest

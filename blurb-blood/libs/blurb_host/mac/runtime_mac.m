@@ -228,7 +228,7 @@ uint64_t blurb_mac_update_check_start(const uint8_t *repo, uint64_t len) {
         g_update_state = 1;
         g_update_tag[0] = '\0';
         NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-        [req setValue:@"Blurb-Blood/1.0.0" forHTTPHeaderField:@"User-Agent"];
+        [req setValue:@"Blurb-Blood/1.1.0" forHTTPHeaderField:@"User-Agent"];
         [req setTimeoutInterval:8.0];
         NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
             completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {

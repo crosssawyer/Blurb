@@ -601,9 +601,14 @@ NS_ASSUME_NONNULL_END
 }
 
 - (void)pushToDock:(uint64_t)nextDock {
+    CGFloat oldCx = [self cardXForDock:self.dockIdx];
+    CGFloat newCx = [self cardXForDock:nextDock];
     self.dockIdx = nextDock;
     self.dockStrip.activeDock = nextDock; [self.dockStrip setNeedsDisplay:YES];
+    // Compensate panel origin before shifting cardX so the card never jumps sideways before gliding!
+    NSPoint curOrig = self.panel.frame.origin;
     [self syncCardPositionsForDock:nextDock];
+    if (fabs(newCx - oldCx) > 0.5) [self.panel setFrameOrigin:NSMakePoint(curOrig.x - (newCx - oldCx), curOrig.y)];
     NSPoint target = [self originForDock:nextDock onScreen:blurb_bar_cursor_screen()];
     CGFloat dirTilt = (target.x > self.panel.frame.origin.x) ? -0.055 : ((target.x < self.panel.frame.origin.x) ? 0.055 : 0.0);
     [self applyCardTransformScale:1.03 tilt:dirTilt dx:0 dy:0 animated:NO];
@@ -665,6 +670,8 @@ NS_ASSUME_NONNULL_END
     self.finishMode = (flags >> 2) & 3ULL;
     self.pinnedHold = (flags & 16ULL) != 0;
     [self ensurePanelForLight:light];
+    BOOL wasVis = self.panel.isVisible;
+    CGFloat prevCx = [self cardXForDock:self.dockIdx];
     self.itemId = iid; self.pngPath = path ?: @"";
     self.dockIdx = dock; self.autoHideSecs = ah;
     self.stackCount = sc > 0 ? sc : 1; self.stackIdx = si;
@@ -672,7 +679,12 @@ NS_ASSUME_NONNULL_END
     [self closeNoteDrawerAnimated:NO];
     if (self.trayView.burstCount == 0 && self.trayOpen) [self closeBurstTrayAnimated:NO];
     [self applyFramedLayout];
+    CGFloat nextCx = [self cardXForDock:dock];
     [self syncCardPositionsForDock:dock];
+    if (wasVis && fabs(nextCx - prevCx) > 0.5) {
+        NSPoint co = self.panel.frame.origin;
+        [self.panel setFrameOrigin:NSMakePoint(co.x - (nextCx - prevCx), co.y)];
+    }
 
     self.trayView.activeItemId = iid; self.trayView.accentHex = self.accentHex;
     [self.trayView setNeedsDisplay:YES];
@@ -689,7 +701,6 @@ NS_ASSUME_NONNULL_END
     self.thumb.thumbImage = blurb_bar_load_thumb(self.pngPath);
     [self.thumb setNeedsDisplay:YES];
 
-    BOOL wasVis = self.panel.isVisible;
     if (!wasVis) { self.hovered = NO; self.stage.hovered = NO; [self updateHoverChromeAnimated:NO]; }
     else { [self updateHoverChromeAnimated:NO]; }
     NSPoint orig = [self originForDock:self.dockIdx onScreen:blurb_bar_cursor_screen()];
@@ -767,14 +778,10 @@ uint64_t blurb_mac_stack_snapshot(const uint8_t *out_png, uint64_t out_len, uint
         BOOL lm = (mode == 1);
         uint64_t sf = (mode == 3) ? 2ULL : (lm ? 1ULL : 0ULL);
         [c setBurstIds:@[@(1), @(2), @(3)] pins:@[@(3), @(2), @(0)] paths:@[@"", @"", @""]];
-        [c showItemId:1 pngPath:@"" dock:4 autoHide:0 stackCount:3 stackIdx:0
-            accentHex:(lm ? 0xBA2A42u : 0xCE4559u) styleFlags:(sf | 16ULL)];
-        c.hovered = YES;
-        [c updateHoverChromeAnimated:NO];
-        [c updateBackFanAnimated:NO];
+        [c showItemId:1 pngPath:@"" dock:4 autoHide:0 stackCount:3 stackIdx:0 accentHex:(lm ? 0xBA2A42u : 0xCE4559u) styleFlags:(sf | 16ULL)];
+        c.hovered = YES; [c updateHoverChromeAnimated:NO]; [c updateBackFanAnimated:NO];
         if (mode == 4) {
-            c.trayOpen = YES;
-            [c syncCardPositionsForDock:4];
+            c.trayOpen = YES; [c syncCardPositionsForDock:4];
             if (!c.trayGlass.superview) [c.stage addSubview:c.trayGlass];
             c.trayGlass.hidden = NO; c.trayView.hidden = NO; c.trayGlass.alphaValue = 1.0;
             c.btnCycle.active = YES; [c.btnCycle setNeedsDisplay:YES];
