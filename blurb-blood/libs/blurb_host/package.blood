@@ -47,6 +47,7 @@ Package {
                 "windows/runtime_win.c",
                 "windows/audio_hotkey_status_win.c",
                 "windows/capture_bar_win.c",
+                "windows/hud_win.c",
             ]
             include_dirs: ["windows", "mac"]
             c_flags: [
@@ -65,6 +66,7 @@ Package {
             libs: [
                 "user32",
                 "gdi32",
+                "msimg32",
                 "shell32",
                 "advapi32",
                 "ole32",

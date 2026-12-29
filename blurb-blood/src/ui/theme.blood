@@ -339,46 +339,53 @@ pub const FACE_GEIST_SEMI: u8 = ui.FACE_USER + 2u8
 pub const FACE_GEIST_MONO: u8 = ui.FACE_USER + 3u8
 
 pub fn TypeScale.for_font(preset: FontPreset, has_geist: bool) -> TypeScale {
+    TypeScale.for_font_platform(preset, has_geist, false)
+}
+
+pub fn TypeScale.for_font_platform(preset: FontPreset, has_geist: bool, is_windows: bool) -> TypeScale {
     let reg = if has_geist { FACE_GEIST_REG } else { ui.FACE_REGULAR }
     let med = if has_geist { FACE_GEIST_MED } else { ui.FACE_MEDIUM }
     let semi = if has_geist { FACE_GEIST_SEMI } else { ui.FACE_SEMIBOLD }
     let gmono = if has_geist { FACE_GEIST_MONO } else { ui.FACE_MONO }
+    // On Windows 100%-125% displays, Segoe UI Variable Text at 11.5-14pt renders far crisper than 10.5pt mono.
+    let bump: f32 = if is_windows { 1.0 } else { 0.0 }
+    let meta_face = if is_windows { reg } else { ui.FACE_MONO }
     match preset {
         .GeistSf => TypeScale {
-            title: ui.Font { size_pt: 13.5, face: semi, explicit_face: true }
-            body: ui.Font { size_pt: 13.0, face: reg, explicit_face: true }
-            body_medium: ui.Font { size_pt: 13.0, face: semi, explicit_face: true }
-            label: ui.Font { size_pt: 12.0, face: med, explicit_face: true }
-            meta: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
-            small: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
-            mono: ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO, explicit_face: true }
+            title: ui.Font { size_pt: 13.5 + bump, face: semi, explicit_face: true }
+            body: ui.Font { size_pt: 13.0 + bump, face: reg, explicit_face: true }
+            body_medium: ui.Font { size_pt: 13.0 + bump, face: semi, explicit_face: true }
+            label: ui.Font { size_pt: 12.0 + bump, face: med, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5 + bump, face: meta_face, explicit_face: true }
+            small: ui.Font { size_pt: 10.5 + bump, face: meta_face, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5 + bump, face: ui.FACE_TABULAR_MONO, explicit_face: true }
         }
         .SfMono => TypeScale {
-            title: ui.Font { size_pt: 12.5, face: ui.FACE_MONO, explicit_face: true }
-            body: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true }
-            body_medium: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true }
-            label: ui.Font { size_pt: 11.5, face: ui.FACE_MONO, explicit_face: true }
-            meta: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
-            small: ui.Font { size_pt: 10.5, face: ui.FACE_MONO, explicit_face: true }
-            mono: ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO, explicit_face: true }
+            title: ui.Font { size_pt: 12.5 + bump, face: ui.FACE_MONO, explicit_face: true }
+            body: ui.Font { size_pt: 12.0 + bump, face: ui.FACE_MONO, explicit_face: true }
+            body_medium: ui.Font { size_pt: 12.0 + bump, face: ui.FACE_MONO, explicit_face: true }
+            label: ui.Font { size_pt: 11.5 + bump, face: ui.FACE_MONO, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5 + bump, face: ui.FACE_MONO, explicit_face: true }
+            small: ui.Font { size_pt: 10.5 + bump, face: ui.FACE_MONO, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5 + bump, face: ui.FACE_TABULAR_MONO, explicit_face: true }
         }
         .Geist => TypeScale {
-            title: ui.Font { size_pt: 13.5, face: semi, explicit_face: true }
-            body: ui.Font { size_pt: 13.0, face: reg, explicit_face: true }
-            body_medium: ui.Font { size_pt: 13.0, face: semi, explicit_face: true }
-            label: ui.Font { size_pt: 12.0, face: med, explicit_face: true }
-            meta: ui.Font { size_pt: 11.5, face: reg, explicit_face: true }
-            small: ui.Font { size_pt: 11.0, face: med, explicit_face: true }
-            mono: ui.Font { size_pt: 11.0, face: gmono, explicit_face: true }
+            title: ui.Font { size_pt: 13.5 + bump, face: semi, explicit_face: true }
+            body: ui.Font { size_pt: 13.0 + bump, face: reg, explicit_face: true }
+            body_medium: ui.Font { size_pt: 13.0 + bump, face: semi, explicit_face: true }
+            label: ui.Font { size_pt: 12.0 + bump, face: med, explicit_face: true }
+            meta: ui.Font { size_pt: 11.5 + bump, face: reg, explicit_face: true }
+            small: ui.Font { size_pt: 11.0 + bump, face: med, explicit_face: true }
+            mono: ui.Font { size_pt: 11.0 + bump, face: gmono, explicit_face: true }
         }
         .GeistMono => TypeScale {
-            title: ui.Font { size_pt: 12.5, face: gmono, explicit_face: true }
-            body: ui.Font { size_pt: 12.0, face: gmono, explicit_face: true }
-            body_medium: ui.Font { size_pt: 12.0, face: gmono, explicit_face: true }
-            label: ui.Font { size_pt: 11.5, face: gmono, explicit_face: true }
-            meta: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
-            small: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
-            mono: ui.Font { size_pt: 10.5, face: gmono, explicit_face: true }
+            title: ui.Font { size_pt: 12.5 + bump, face: gmono, explicit_face: true }
+            body: ui.Font { size_pt: 12.0 + bump, face: gmono, explicit_face: true }
+            body_medium: ui.Font { size_pt: 12.0 + bump, face: gmono, explicit_face: true }
+            label: ui.Font { size_pt: 11.5 + bump, face: gmono, explicit_face: true }
+            meta: ui.Font { size_pt: 10.5 + bump, face: gmono, explicit_face: true }
+            small: ui.Font { size_pt: 10.5 + bump, face: gmono, explicit_face: true }
+            mono: ui.Font { size_pt: 10.5 + bump, face: gmono, explicit_face: true }
         }
     }
 }

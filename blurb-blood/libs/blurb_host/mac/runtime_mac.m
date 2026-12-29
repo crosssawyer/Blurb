@@ -3,6 +3,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #include <mach/mach_time.h>
+#include <os/lock.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -125,6 +126,14 @@ uint64_t blurb_mac_activate_app(void) {
     }
 }
 
+uint64_t blurb_mac_attach_console(void) {
+    return 1;
+}
+
+uint64_t blurb_mac_is_windows(void) {
+    return 0;
+}
+
 uint64_t blurb_mac_open_privacy_pane(uint64_t kind) {
     @autoreleasepool {
         NSString *urlStr = @"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
@@ -215,38 +224,61 @@ uint64_t blurb_mac_cursor_display(double *out, uint64_t cap) {
     }
 }
 
+static os_unfair_lock g_update_lock = OS_UNFAIR_LOCK_INIT;
 static char g_update_tag[64] = {0};
 static int g_update_state = 0; // 0=idle, 1=checking, 2=ready
 
 uint64_t blurb_mac_update_check_start(const uint8_t *repo, uint64_t len) {
-    if (!repo || len == 0 || g_update_state == 1) return 0;
+    if (!repo || len == 0) return 0;
+    os_unfair_lock_lock(&g_update_lock);
+    if (g_update_state == 1) {
+        os_unfair_lock_unlock(&g_update_lock);
+        return 0;
+    }
+    g_update_state = 1;
+    g_update_tag[0] = '\0';
+    os_unfair_lock_unlock(&g_update_lock);
+
     @autoreleasepool {
         NSString *r = blurb_str_from_bytes(repo, len);
         NSString *urlStr = [NSString stringWithFormat:@"https://api.github.com/repos/%@/releases/latest", r];
         NSURL *url = [NSURL URLWithString:urlStr];
-        if (!url) return 0;
-        g_update_state = 1;
-        g_update_tag[0] = '\0';
+        if (!url) {
+            os_unfair_lock_lock(&g_update_lock);
+            g_update_state = 0;
+            os_unfair_lock_unlock(&g_update_lock);
+            return 0;
+        }
         NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-        [req setValue:@"Blurb-Blood/1.1.0" forHTTPHeaderField:@"User-Agent"];
+        [req setValue:@"Blurb-Blood" forHTTPHeaderField:@"User-Agent"];
+        [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
         [req setTimeoutInterval:8.0];
         NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
             completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-                (void)resp;
-                if (!err && data) {
+                char found[64] = {0};
+                NSInteger code = [resp isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)resp).statusCode : 0;
+                if (!err && code == 200 && data) {
                     id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
                     if ([obj isKindOfClass:[NSDictionary class]]) {
                         NSString *tag = ((NSDictionary *)obj)[@"tag_name"];
                         if ([tag isKindOfClass:[NSString class]] && tag.length > 0) {
                             const char *u = tag.UTF8String;
                             if (u) {
-                                strncpy(g_update_tag, u, sizeof(g_update_tag) - 1);
-                                g_update_tag[sizeof(g_update_tag) - 1] = '\0';
+                                strncpy(found, u, sizeof(found) - 1);
+                                found[sizeof(found) - 1] = '\0';
                             }
                         }
                     }
                 }
+                os_unfair_lock_lock(&g_update_lock);
+                if (found[0]) {
+                    strncpy(g_update_tag, found, sizeof(g_update_tag) - 1);
+                    g_update_tag[sizeof(g_update_tag) - 1] = '\0';
+                } else {
+                    strcpy(g_update_tag, "!err");
+                }
                 g_update_state = 2;
+                os_unfair_lock_unlock(&g_update_lock);
             }];
         [task resume];
         return 1;
@@ -254,12 +286,16 @@ uint64_t blurb_mac_update_check_start(const uint8_t *repo, uint64_t len) {
 }
 
 uint64_t blurb_mac_update_check_poll(uint8_t *out, uint64_t cap) {
-    if (g_update_state != 2 || !out || cap == 0) return 0;
-    g_update_state = 0;
-    uint64_t n = (uint64_t)strlen(g_update_tag);
-    if (n == 0) return 0;
-    if (n > cap) n = cap;
-    memcpy(out, g_update_tag, (size_t)n);
-    g_update_tag[0] = '\0';
+    if (!out || cap == 0) return 0;
+    uint64_t n = 0;
+    os_unfair_lock_lock(&g_update_lock);
+    if (g_update_state == 2) {
+        g_update_state = 0;
+        n = (uint64_t)strlen(g_update_tag);
+        if (n > cap) n = cap;
+        if (n > 0) memcpy(out, g_update_tag, (size_t)n);
+        g_update_tag[0] = '\0';
+    }
+    os_unfair_lock_unlock(&g_update_lock);
     return n;
 }

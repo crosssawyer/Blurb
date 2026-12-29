@@ -153,8 +153,13 @@ pub fn draw_annotate_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
     })
     let input_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(2.0, 8.0), color: .Some(p.text), font: ty.body })
 
-    // Unified Toolbar (← Back left, centered icon+label tools, Undo & Clear right)
-    v.row("ann-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+    // Unified Toolbar (platform-aware clearance for macOS traffic lights left / Windows ─ □ ✕ right)
+    let ann_hdr_pad = if s.is_windows {
+        ui.Insets { left: 18.0, right: 148.0, top: 0.0, bottom: 0.0 }
+    } else {
+        ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }
+    }
+    v.row("ann-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ann_hdr_pad, align: .Center, justify: .SpaceBetween }) { mut v =>
         draw_ghost_btn("ann-back", p, Msg.GoPage { page: .Inbox }, mut v) { mut v =>
             icon_arrow_left(mut v, "ann-bi", 12.0, p.text_secondary)
             v.text("ann-bt", "Back", nav_lbl)

@@ -223,7 +223,11 @@ pub struct AppState {
     pub perm_ax: bool = false
     pub perm_watch_until_ms: u64 = 0
     pub update_available: Option<str> = .None
+    pub update_status: UpdateStatus = .Idle
+    pub update_dismissed: bool = false
+    pub pending_update_check: bool = false
     pub has_geist: bool = false
+    pub is_windows: bool = false
     pub grain_ready: bool = false
     pub main_thumbs: Vec<u64> = []
     pub status_banner: str = ""
@@ -298,6 +302,8 @@ pub enum Msg {
     CopyMcpConfig
     OpenPrivacyPane { kind: u64 }
     OpenUpdateRelease
+    CheckForUpdates
+    DismissUpdateBanner
     // Pin / Floating Stack
     PinItem { id: u64 }
     PinLatestCapture
@@ -651,6 +657,8 @@ pub fn reduce(mut s: AppState, move msg: Msg) {
         .OpenUpdateRelease => {
             s.pending_open_url = .Some("https://github.com/crosssawyer/Blurb/releases/latest")
         }
+        .CheckForUpdates => reduce_check_updates(mut s)
+        .DismissUpdateBanner => reduce_dismiss_update(mut s)
         .PinItem { id } => {
             push_pin_id(mut s.pin_stack, id)
             s.floating_hud_open = false

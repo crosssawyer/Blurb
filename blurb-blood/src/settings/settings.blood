@@ -197,8 +197,13 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
     v.row("set-root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Left Unified Sidebar (200pt)
         v.col("set-sb", ui.Box { style: sb_st, w: .Fixed { pt: 200.0 }, h: .Fill }) { mut v =>
-            // Sidebar titlebar strip (aligned right of traffic lights)
-            v.row("set-sb-hdr", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 14.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .End }) { mut v =>
+            // Sidebar titlebar strip (right of macOS traffic lights, or flush-left on Windows)
+            let sb_hdr_pad = if s.is_windows {
+                ui.Insets { left: 16.0, right: 14.0, top: 0.0, bottom: 0.0 }
+            } else {
+                ui.Insets { left: 82.0, right: 14.0, top: 0.0, bottom: 0.0 }
+            }
+            v.row("set-sb-hdr", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, pad: sb_hdr_pad, align: .Center, justify: if s.is_windows { .Start } else { .End } }) { mut v =>
                 v.text("set-sb-t", "Settings", title_st)
             }
             header_divider(theme, p, "set-sb-div", mut v)
@@ -226,17 +231,31 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
                     icon_arrow_left(mut v, "set-back-ic", 12.0, p.text_secondary)
                     v.text("set-back-t", "Back to Blurb", back_lbl)
                 }
-                v.row("set-ver-r", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 2.0) }) { mut v =>
+                v.row("set-ver-r", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 2.0), align: .Center, justify: .SpaceBetween }) { mut v =>
                     v.text("set-ver", "Blurb $APP_VERSION", sub_st)
+                    if s.update_available is .Some(tag) {
+                        let up_dot = v.style(ui.Style { bg: .Some(p.accent), corners: .Circle })
+                        let up_txt = v.style(ui.Style { color: .Some(p.accent), font: ty.mono, text_trim: .Cap })
+                        v.row("set-ver-up", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                            v.on_click(Msg.OpenUpdateRelease)
+                            v.rect("set-ver-ud", ui.Box { style: up_dot, w: .Fixed { pt: 5.5 }, h: .Fixed { pt: 5.5 } })
+                            v.text("set-ver-ut", tag, up_txt)
+                        }
+                    }
                 }
             }
         }
 
         v.rect("set-vsep", ui.Box { style: vsep_st, w: .Fixed { pt: 1.0 }, h: .Fill })
 
-        // Right Content Pane
+        // Right Content Pane (reserves 148pt right on Windows for native ─ □ ✕ caption buttons)
+        let set_hdr_pad = if s.is_windows {
+            ui.Insets { left: 22.0, right: 148.0, top: 0.0, bottom: 0.0 }
+        } else {
+            ui.Insets.xy(22.0, 0.0)
+        }
         v.col("set-main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.row("set-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets.xy(22.0, 0.0), align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("set-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: set_hdr_pad, align: .Center, justify: .SpaceBetween }) { mut v =>
                 let h_title = if searching { "Search: $query" } else { s.settings_tab.label() }
                 let h_sub = if searching { "Matching settings across all tabs" } else { s.settings_tab.subtitle() }
                 v.text("set-ht", h_title, title_st)
@@ -378,6 +397,10 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
                             draw_setting_row("sg-dockvis", "Show in Dock", "Keep Blurb in macOS Dock & ⌘Tab switcher", p, ty, mut v) { mut v =>
                                 draw_on_off_btn("sg-dv-b", s.store.show_in_dock, p, ty, Msg.ToggleShowInDock, mut v)
                             }
+                            h_seam(p, "sg-d8", mut v)
+                        }
+                        if str_contains_ci("Software updates version check release github download", query) {
+                            draw_settings_updates_row(s, p, ty, mut v)
                         }
                     }
                 }

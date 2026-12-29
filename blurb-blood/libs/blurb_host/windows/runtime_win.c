@@ -143,9 +143,47 @@ uint64_t blurb_mac_ax_trusted(void) { return 1; }
 uint64_t blurb_mac_request_screen_cap(void) { return 1; }
 uint64_t blurb_mac_request_ax(void) { return 1; }
 
+static BOOL CALLBACK win_find_main_cb(HWND hwnd, LPARAM lp) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != GetCurrentProcessId()) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER) != NULL) return TRUE;
+    wchar_t cls[64] = {0};
+    GetClassNameW(hwnd, cls, 63);
+    if (wcscmp(cls, L"BlurbTrayHiddenWin") == 0 ||
+        wcscmp(cls, L"BlurbFloatingBar") == 0 ||
+        wcscmp(cls, L"BlurbCaptureOverlay") == 0) {
+        return TRUE;
+    }
+    *(HWND *)lp = hwnd;
+    return FALSE;
+}
+
 uint64_t blurb_mac_activate_app(void) {
-    HWND w = GetActiveWindow();
-    if (w) { ShowWindow(w, SW_RESTORE); SetForegroundWindow(w); }
+    HWND w = NULL;
+    EnumWindows(win_find_main_cb, (LPARAM)&w);
+    if (!w) w = GetActiveWindow();
+    if (w) {
+        ShowWindow(w, SW_SHOW);
+        ShowWindow(w, SW_RESTORE);
+        SetForegroundWindow(w);
+    }
+    return 1;
+}
+
+uint64_t blurb_mac_attach_console(void) {
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD ft = (hOut && hOut != INVALID_HANDLE_VALUE) ? GetFileType(hOut) : FILE_TYPE_UNKNOWN;
+    if (ft == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        (void)freopen("CONOUT$", "w", stdout);
+        (void)freopen("CONOUT$", "w", stderr);
+        (void)freopen("CONIN$", "r", stdin);
+        return 1;
+    }
+    return 0;
+}
+
+uint64_t blurb_mac_is_windows(void) {
     return 1;
 }
 
@@ -206,7 +244,7 @@ uint64_t blurb_mac_cursor_display(double *out, uint64_t cap) {
 
 static SRWLOCK g_upd_lock = SRWLOCK_INIT;
 static char g_upd_tag[64] = {0};
-static int g_upd_done = 0;
+static int g_upd_state = 0; // 0=idle, 1=checking, 2=ready
 
 static DWORD WINAPI win_update_thread(LPVOID param) {
     char *repo = (char *)param;
@@ -214,53 +252,88 @@ static DWORD WINAPI win_update_thread(LPVOID param) {
     _snwprintf(pathW, 255, L"/repos/%hs/releases/latest", repo ? repo : "crosssawyer/Blurb");
     free(repo);
 
-    HINTERNET hSes = WinHttpOpen(L"Blurb-Blood/1.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0);
-    if (!hSes) return 0;
-    HINTERNET hCon = WinHttpConnect(hSes, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (hCon) {
-        HINTERNET hReq = WinHttpOpenRequest(hCon, L"GET", pathW, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-        if (hReq) {
-            if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                WinHttpReceiveResponse(hReq, NULL)) {
-                char buf[8192] = {0};
-                DWORD total = 0, avail = 0;
-                while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && total + 1 < sizeof(buf)) {
-                    DWORD want = avail;
-                    if (want > (DWORD)(sizeof(buf) - 1 - total)) want = (DWORD)(sizeof(buf) - 1 - total);
-                    DWORD rd = 0;
-                    if (!WinHttpReadData(hReq, buf + total, want, &rd) || rd == 0) break;
-                    total += rd;
-                }
-                buf[total] = '\0';
-                const char *k = strstr(buf, "\"tag_name\"");
-                if (k) {
-                    const char *q1 = strchr(k + 10, '"');
-                    const char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
-                    if (q1 && q2 && q2 > q1 + 1) {
-                        size_t n = (size_t)(q2 - (q1 + 1));
-                        if (n >= sizeof(g_upd_tag)) n = sizeof(g_upd_tag) - 1;
-                        AcquireSRWLockExclusive(&g_upd_lock);
-                        memcpy(g_upd_tag, q1 + 1, n);
-                        g_upd_tag[n] = '\0';
-                        g_upd_done = 1;
-                        ReleaseSRWLockExclusive(&g_upd_lock);
+    char found[64] = {0};
+    HINTERNET hSes = WinHttpOpen(L"Blurb-Blood", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, NULL, NULL, 0);
+    if (hSes) {
+        HINTERNET hCon = WinHttpConnect(hSes, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+        if (hCon) {
+            HINTERNET hReq = WinHttpOpenRequest(hCon, L"GET", pathW, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+            if (hReq) {
+                DWORD timeout_ms = 8000;
+                WinHttpSetTimeouts(hReq, (int)timeout_ms, (int)timeout_ms, (int)timeout_ms, (int)timeout_ms);
+                if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                    WinHttpReceiveResponse(hReq, NULL)) {
+                    DWORD status = 0, ssz = sizeof(status);
+                    WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+                    if (status == 200) {
+                        char buf[8192] = {0};
+                        DWORD total = 0, avail = 0;
+                        while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0 && total + 1 < sizeof(buf)) {
+                            DWORD want = avail;
+                            if (want > (DWORD)(sizeof(buf) - 1 - total)) want = (DWORD)(sizeof(buf) - 1 - total);
+                            DWORD rd = 0;
+                            if (!WinHttpReadData(hReq, buf + total, want, &rd) || rd == 0) break;
+                            total += rd;
+                        }
+                        buf[total] = '\0';
+                        const char *k = strstr(buf, "\"tag_name\"");
+                        if (k) {
+                            const char *q1 = strchr(k + 10, '"');
+                            const char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+                            if (q1 && q2 && q2 > q1 + 1) {
+                                size_t n = (size_t)(q2 - (q1 + 1));
+                                if (n >= sizeof(found)) n = sizeof(found) - 1;
+                                memcpy(found, q1 + 1, n);
+                                found[n] = '\0';
+                            }
+                        }
                     }
                 }
+                WinHttpCloseHandle(hReq);
             }
-            WinHttpCloseHandle(hReq);
+            WinHttpCloseHandle(hCon);
         }
-        WinHttpCloseHandle(hCon);
+        WinHttpCloseHandle(hSes);
     }
-    WinHttpCloseHandle(hSes);
+
+    AcquireSRWLockExclusive(&g_upd_lock);
+    if (found[0]) {
+        strncpy(g_upd_tag, found, sizeof(g_upd_tag) - 1);
+        g_upd_tag[sizeof(g_upd_tag) - 1] = '\0';
+    } else {
+        strcpy(g_upd_tag, "!err");
+    }
+    g_upd_state = 2;
+    ReleaseSRWLockExclusive(&g_upd_lock);
     return 0;
 }
 
 uint64_t blurb_mac_update_check_start(const uint8_t *repo, uint64_t len) {
+    AcquireSRWLockExclusive(&g_upd_lock);
+    if (g_upd_state == 1) {
+        ReleaseSRWLockExclusive(&g_upd_lock);
+        return 0;
+    }
+    g_upd_state = 1;
+    g_upd_tag[0] = '\0';
+    ReleaseSRWLockExclusive(&g_upd_lock);
+
     char *copy = (char *)calloc((size_t)len + 1, 1);
-    if (!copy) return 0;
+    if (!copy) {
+        AcquireSRWLockExclusive(&g_upd_lock);
+        g_upd_state = 0;
+        ReleaseSRWLockExclusive(&g_upd_lock);
+        return 0;
+    }
     if (repo && len > 0) memcpy(copy, repo, (size_t)len);
     HANDLE ht = CreateThread(NULL, 0, win_update_thread, copy, 0, NULL);
-    if (!ht) { free(copy); return 0; }
+    if (!ht) {
+        free(copy);
+        AcquireSRWLockExclusive(&g_upd_lock);
+        g_upd_state = 0;
+        ReleaseSRWLockExclusive(&g_upd_lock);
+        return 0;
+    }
     CloseHandle(ht);
     return 1;
 }
@@ -269,10 +342,11 @@ uint64_t blurb_mac_update_check_poll(uint8_t *out, uint64_t cap) {
     if (!out || cap == 0) return 0;
     uint64_t n = 0;
     AcquireSRWLockExclusive(&g_upd_lock);
-    if (g_upd_done && g_upd_tag[0]) {
+    if (g_upd_state == 2) {
+        g_upd_state = 0;
         n = strlen(g_upd_tag);
         if (n > cap) n = cap;
-        memcpy(out, g_upd_tag, (size_t)n);
+        if (n > 0) memcpy(out, g_upd_tag, (size_t)n);
         g_upd_tag[0] = '\0';
     }
     ReleaseSRWLockExclusive(&g_upd_lock);

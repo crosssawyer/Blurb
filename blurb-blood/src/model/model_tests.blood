@@ -116,3 +116,16 @@ test "formats UTC calendar dates for snap history" {
     assert format_unix_date(1_735_344_000) == "Dec 28, 2024"
     assert format_unix_date(0) == ""
 }
+
+test "compares semantic versions accurately for release updates" {
+    assert is_newer_version("v1.2.0", "v1.1.0")
+    assert is_newer_version("v1.10.0", "v1.2.0")
+    assert is_newer_version("v2.0.0", "v1.9.9")
+    assert is_newer_version("1.1.1", "v1.1.0")
+    assert is_newer_version("v1.2.0", "v1.2.0-beta.1")
+    assert !is_newer_version("v1.1.0", "v1.1.0")
+    assert !is_newer_version("v1.0.9", "v1.1.0")
+    assert !is_newer_version("v1.2.0-rc.1", "v1.2.0")
+    assert !is_newer_version("!err", "v1.1.0")
+    assert !is_newer_version("", "v1.1.0")
+}

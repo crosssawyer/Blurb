@@ -54,6 +54,8 @@ pub extern service SystemHost {
     fn request_screen_cap() -> u64 = "blurb_mac_request_screen_cap"
     fn request_ax() -> u64 = "blurb_mac_request_ax"
     fn activate_app() -> u64 = "blurb_mac_activate_app"
+    fn attach_console() -> u64 = "blurb_mac_attach_console"
+    fn is_windows() -> u64 = "blurb_mac_is_windows"
     fn cursor_display(mut out: [f64]) -> u64 = "blurb_mac_cursor_display"
     fn start_file_drag(path: [u8]) -> u64 = "blurb_mac_start_file_drag"
     fn update_check_start(repo: [u8]) -> u64 = "blurb_mac_update_check_start"

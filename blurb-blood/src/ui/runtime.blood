@@ -7,7 +7,7 @@ namespace blurb
 pub fn draw(s: AppState, mut v: ui.View<Msg>) {
     let theme = ThemePreset.from_str(s.store.theme)
     let p = theme.palette()
-    let ty = TypeScale.for_font(s.store.font, s.has_geist)
+    let ty = TypeScale.for_font_platform(s.store.font, s.has_geist, s.is_windows)
 
     v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.HandleEscape)
     v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.GoPage { page: .Settings })
@@ -155,6 +155,9 @@ pub fn run_gui() -> u8 needs {
     let host_bootstrapped = false
 
     let state = AppState.initial(move store, now, label)
+    state.is_windows = blurb_host.SystemHost.is_windows() != 0
+    state.update_status = .Checking
+    let update_manual = false
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
     // Event-driven 0% idle CPU sleep (hotkeys, status bar, reticle & floating surfaces wake instantly!)
@@ -252,6 +255,11 @@ pub fn run_gui() -> u8 needs {
             }
             let url_opt = std.mem.take(mut s.pending_open_url)
             if url_opt is .Some(u) { let _ = blurb_host.open_url(u) }
+            if s.pending_update_check {
+                s.pending_update_check = false
+                update_manual = true
+                blurb_host.check_update_start("crosssawyer/Blurb")
+            }
             let drag_opt = std.mem.take(mut s.pending_file_drag)
             if drag_opt is .Some(p) { let _ = blurb_host.start_file_drag(p) }
             let copy_opt = std.mem.take(mut s.pending_copy_path)
@@ -331,7 +339,7 @@ pub fn run_gui() -> u8 needs {
                 runner.invalidate(WinId.Main)
             }
         }
-        let watching_perms = state.perm_watch_until_ms > now_ms_tick || state.page == .Onboarding || (state.page == .Settings && state.settings_tab == .Shortcuts)
+        let watching_perms = state.perm_watch_until_ms > now_ms_tick || state.update_status == .Checking || state.page == .Onboarding || (state.page == .Settings && state.settings_tab == .Shortcuts)
         let target_ms: u64 = if state.picker_active || state.ui_picker_active || toast_active { 32 } else if watching_perms { 250 } else { 1000 }
         if target_ms != idle_ms {
             runner.set_idle_wait_ms(target_ms)
@@ -449,13 +457,39 @@ pub fn run_gui() -> u8 needs {
             }
         }
 
-        // 3. Poll quiet background update check
-        if state.update_available is .None {
+        // 3. Poll quiet background / on-demand GitHub Releases update check
+        if state.update_status == .Checking {
             if blurb_host.check_update_poll() is .Some(tag) {
-                if !tag.is_empty() && tag != APP_VERSION {
-                    state.update_available = .Some(tag)
-                    runner.invalidate(WinId.Main)
+                if tag == "!err" {
+                    state.update_status = .Error
+                    if update_manual {
+                        state.status_banner = "Couldn't reach GitHub Releases"
+                        state.banner_gen += 1
+                        state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 3000
+                        state.banner_remaining = 1.0
+                    }
+                } else if is_newer_version(tag, APP_VERSION) {
+                    state.update_available = .Some(tag.clone())
+                    state.update_status = .Available
+                    state.update_dismissed = false
+                    state.status_banner = "Blurb $tag is available"
+                    state.banner_gen += 1
+                    state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 4000
+                    state.banner_remaining = 1.0
+                    if update_manual { trigger_cue(.PopOff, state.store) }
+                } else {
+                    state.update_available = .None
+                    state.update_status = .UpToDate
+                    if update_manual {
+                        state.status_banner = "Blurb $APP_VERSION is up to date ✓"
+                        state.banner_gen += 1
+                        state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 2800
+                        state.banner_remaining = 1.0
+                        trigger_cue(.Check, state.store)
+                    }
                 }
+                update_manual = false
+                runner.invalidate(WinId.Main)
             }
         }
 

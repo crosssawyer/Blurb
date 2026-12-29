@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download v1.1.0</strong></a>
+  <a href="https://github.com/crosssawyer/Blurb/releases/latest"><strong>Download Latest Release</strong></a>
   &nbsp;·&nbsp;
   macOS 13+ (Apple Silicon) &amp; Windows 11 (x64)
   &nbsp;·&nbsp;
-  2.1 MB Native Bundle
+  1.5–2.7 MB Native Downloads
   &nbsp;·&nbsp;
   0.0% Idle CPU
   &nbsp;·&nbsp;
@@ -22,18 +22,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero-notch.png" width="780" alt="Blurb v1.0.0 MacBook Notch Pop-Out HUD" />
+  <img src="docs/screenshots/hero-notch.png" width="780" alt="Blurb MacBook Notch Pop-Out HUD" />
 </p>
 
 ---
 
-## Rewritten in Blood — Why v1.0.0 Feels Instant
+## Rewritten in Blood — Why It Feels Instant
 
-Blurb `v1.0.0` is a complete native rewrite in **[Blood](https://github.com/anomalyco/blood)** (`pkg/ui` GPU rendering for the main app + zero-bloat native AppKit / Win32 shims for floating surfaces, capture, hotkeys, and audio). No Electron, no webview, no background polling spin loops.
+Blurb is natively written in **[Blood](https://github.com/anomalyco/blood)** (`pkg/ui` GPU rendering for the main app + zero-bloat native AppKit / Win32 shims for floating surfaces, capture, hotkeys, and audio). No Electron, no webview, no background polling spin loops.
 
-| Metric | Legacy `v0.6.0` (Rust/Rune) | **Blurb `v1.0.0` (Blood)** | Upgrade |
+| Metric | Legacy (Rust/Rune) | **Blurb (Blood)** | Upgrade |
 | --- | :---: | :---: | --- |
-| **Native Binary / Download** | ~15 MB bundle | **`3.3 MB` Mach-O · `2.1 MB` ZIP · `2.5 MB` DMG** | **~6× smaller** |
+| **Native Binary / Download** | ~15 MB bundle | **`~3.3 MB` Mach-O · `2.25 MB` macOS ZIP · `1.55 MB` Windows ZIP** | **~6× smaller** |
 | **Idle CPU** | Periodic UI wakeups | **`0.0%` idle CPU** (event-driven Carbon/AppKit/Win32 sleep) | **Zero idle drain** |
 | **Floating Surfaces** | Full extra GPU window contexts | **Native Clear Liquid Glass (`NSGlassEffectView`) / Win32 Acrylic** | **Fraction of VRAM/RAM** |
 | **Platforms** | macOS only | **macOS (Apple Silicon) &amp; Windows 11 (x64)** | **Cross-platform native** |
@@ -44,13 +44,19 @@ Blurb `v1.0.0` is a complete native rewrite in **[Blood](https://github.com/anom
 ## Install
 
 ### macOS (Apple Silicon · macOS 13+)
-1. Download **`Blurb-v1.1.0-macos-arm64.dmg`** (or **`Blurb-v1.1.0-macos-arm64.zip`**) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+1. Download the latest **`macos-arm64.dmg`** (or **`macos-arm64.zip`**) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
 2. Open the `.dmg` and drag **Blurb** into **Applications**.
-3. On first launch, Blurb’s 4-step **Setup Wizard** guides you through workspace mode (**To-Dos + Snaps** or **Clean Dated Snaps History Only**), preview style (**Floating Stack** or **Classic Notch / Island HUD**), 1-click **Screen Recording** &amp; **Accessibility** permissions (with live emerald confirmation), and a **UI Mode (`⌥⇧U`)** &amp; pull-away drag playground.
+3. **First-time Gatekeeper note (unsigned OSS build):** If macOS says *"Blurb is damaged"* or blocks opening a browser download, clear the quarantine flag once:
+   ```bash
+   xattr -cr /Applications/Blurb.app
+   ```
+   *(Or open **System Settings → Privacy &amp; Security → Open Anyway**.)*
+4. On first launch, Blurb’s 4-step **Setup Wizard** guides you through workspace mode (**To-Dos + Snaps** or **Clean Dated Snaps History Only**), preview style (**Floating Stack** or **Classic Notch / Island HUD**), 1-click **Screen Recording** &amp; **Accessibility** permissions (with live emerald confirmation), and a **UI Mode (`⌥⇧U`)** &amp; pull-away drag playground.
 
 ### Windows 11 (x64)
-1. Download **`Blurb-v1.1.0-windows-x64.zip`** (`1.5 MB`) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
-2. Extract and launch **`Blurb.exe`** — ships with native Windows 11 **Obsidian Acrylic** Floating Stack, **Sculpted Obsidian Island** HUD, global hotkeys, WIC PNG capture, and system tray integration.
+1. Download the latest **`windows-x64.zip`** (`~1.55 MB`) from [GitHub Releases](https://github.com/crosssawyer/Blurb/releases/latest).
+2. Extract and launch **`Blurb.exe`** — ships with native Windows 11 **Obsidian Acrylic** Floating Stack, **Sculpted Obsidian Island** HUD, global hotkeys, WIC PNG capture, and system tray integration (no console window).
+3. **First-time SmartScreen note:** Since public OSS builds are unsigned, click **More info → Run anyway** on first launch if Windows Defender prompts.
 
 ---
 

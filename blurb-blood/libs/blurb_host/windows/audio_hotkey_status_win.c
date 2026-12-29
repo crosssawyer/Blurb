@@ -252,6 +252,11 @@ static DWORD WINAPI win_tray_thread(LPVOID param) {
 }
 
 uint64_t blurb_mac_status_open(void) {
+    // Safety net for dev console builds: detach Explorer-spawned console so GUI runs cleanly
+    DWORD pids[2] = {0, 0};
+    if (GetConsoleWindow() != NULL && GetConsoleProcessList(pids, 2) <= 1) {
+        FreeConsole();
+    }
     WinStatusCtx *ctx = (WinStatusCtx *)calloc(1, sizeof(WinStatusCtx));
     if (!ctx) return 0;
     ctx->thread = CreateThread(NULL, 0, win_tray_thread, ctx, 0, &ctx->tid);

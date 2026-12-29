@@ -41,9 +41,16 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
     let tac_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_tactile_btn(p, ty.label) })
     let pri_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_primary_btn(p, ty.label) })
 
-    // Unified Toolbar with 4 step pills centered + Skip right
-    v.row("wiz-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-        v.row("wiz-lpad", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
+    // Unified Toolbar (platform-aware clearance for macOS traffic lights left / Windows ─ □ ✕ right)
+    let wiz_hdr_pad = if s.is_windows {
+        ui.Insets { left: 18.0, right: 148.0, top: 0.0, bottom: 0.0 }
+    } else {
+        ui.Insets { left: 82.0, right: 16.0, top: 0.0, bottom: 0.0 }
+    }
+    v.row("wiz-hdr", ui.Box { style: hdr_bg, w: .Fill, h: .Fixed { pt: 48.0 }, pad: wiz_hdr_pad, align: .Center, justify: .SpaceBetween }) { mut v =>
+        if !s.is_windows {
+            v.row("wiz-lpad", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
+        }
         v.row("wiz-steps", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
             draw_step_pill(0, s.onboarding_step, "Welcome", p, ty, mut v)
             draw_step_pill(1, s.onboarding_step, "Placement", p, ty, mut v)
@@ -60,12 +67,12 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
     v.col("wiz-body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(28.0, 20.0), gap: 16.0, justify: .Center }) { mut v =>
         if s.onboarding_step == 0 {
             v.text("w0-t", "Welcome to Blurb", title_st)
-            v.text("w0-b", "Native macOS Clear Liquid Glass capture, privacy blur, quick notes & MCP to-do HUD — built in Blood.", body_st)
+            v.text("w0-b", if s.is_windows { "Native Windows 11 Obsidian Acrylic capture, privacy blur, quick notes & MCP to-do HUD — built in Blood." } else { "Native macOS Clear Liquid Glass capture, privacy blur, quick notes & MCP to-do HUD — built in Blood." }, body_st)
             v.row("w0-kcs", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                draw_keycap("w0-k1", "⌥⇧S  Capture", p, ty, mut v)
-                draw_keycap("w0-ku", "⌥⇧U  UI Mode", p, ty, mut v)
-                draw_keycap("w0-k2", "⌥⇧N  Quick Note", p, ty, mut v)
-                draw_keycap("w0-k3", "⌥⇧T  Inbox", p, ty, mut v)
+                draw_keycap("w0-k1", if s.is_windows { "Alt+Shift+S  Capture" } else { "⌥⇧S  Capture" }, p, ty, mut v)
+                draw_keycap("w0-ku", if s.is_windows { "Alt+Shift+U  UI Mode" } else { "⌥⇧U  UI Mode" }, p, ty, mut v)
+                draw_keycap("w0-k2", if s.is_windows { "Alt+Shift+N  Note" } else { "⌥⇧N  Quick Note" }, p, ty, mut v)
+                draw_keycap("w0-k3", if s.is_windows { "Alt+Shift+T  Inbox" } else { "⌥⇧T  Inbox" }, p, ty, mut v)
             }
             v.col("w0-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
                 draw_setting_row("w0-wf", "Workspace mode", "Keep To-Dos alongside Snaps, or run a clean dated Snaps History only", p, ty, mut v) { mut v =>

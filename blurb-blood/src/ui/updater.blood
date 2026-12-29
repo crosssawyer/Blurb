@@ -1,0 +1,185 @@
+namespace blurb
+
+// Lightweight GitHub Releases update checker & Sparkle-style in-app update banner.
+// Zero background polling — checks once asynchronously on launch or on demand in Settings.
+
+@derive(Copy, Eq, Show)
+pub enum UpdateStatus {
+    Idle
+    Checking
+    UpToDate
+    Available
+    Error
+}
+
+priv struct SemVer {
+    major: u64 = 0
+    minor: u64 = 0
+    patch: u64 = 0
+    prerelease: bool = false
+    valid: bool = false
+}
+
+priv fn parse_semver(raw: str) -> SemVer {
+    let s = raw.trim()
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let i: u64 = 0
+    if i < n && (bytes[i] == 118 || bytes[i] == 86) { // 'v' or 'V'
+        i += 1
+    }
+    let parts: [u64; 3] = [0u64, 0u64, 0u64]
+    let p_idx: u64 = 0
+    let any_digit = false
+    let cur_digits = false
+    let prerelease = false
+    while i < n && p_idx < 3 {
+        let b = bytes[i]
+        if b >= 48 && b <= 57 {
+            parts[p_idx] = parts[p_idx] * 10 + (b - 48).to_u64()
+            any_digit = true
+            cur_digits = true
+            i += 1
+        } else if b == 46 { // '.'
+            if !cur_digits { break }
+            p_idx += 1
+            cur_digits = false
+            i += 1
+        } else if b == 45 { // '-' prerelease suffix
+            prerelease = true
+            break
+        } else {
+            break
+        }
+    }
+    if i < n && bytes[i] == 45 { prerelease = true }
+    SemVer {
+        major: parts[0]
+        minor: parts[1]
+        patch: parts[2]
+        prerelease
+        valid: any_digit
+    }
+}
+
+pub fn is_newer_version(latest: str, current: str) -> bool {
+    let l = parse_semver(latest)
+    let c = parse_semver(current)
+    if !l.valid || !c.valid { return false }
+    if l.major != c.major { return l.major > c.major }
+    if l.minor != c.minor { return l.minor > c.minor }
+    if l.patch != c.patch { return l.patch > c.patch }
+    !l.prerelease && c.prerelease
+}
+
+pub fn reduce_check_updates(mut s: AppState) {
+    if s.update_status == .Checking { return }
+    s.update_status = .Checking
+    s.update_dismissed = false
+    s.pending_update_check = true
+    s.pending_cue = .Some(.Tick)
+}
+
+pub fn reduce_dismiss_update(mut s: AppState) {
+    s.update_dismissed = true
+    s.pending_cue = .Some(.Tick)
+}
+
+// Sleek Sparkle-style Liquid Glass update banner shown in Inbox & Settings when a newer release exists.
+pub fn draw_update_banner(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    if s.update_dismissed { return }
+    let tag = match s.update_available {
+        .Some(t) => t
+        .None => return
+    }
+    let light = theme.uses_light_glass()
+    let banner_st = v.style(ui.Style {
+        bg: .Some(p.panel_bot)
+        gradient: .Some(ui.Gradient { from: p.panel_top, to: p.panel_bot, vertical: true, rim_alpha: 0.16 })
+        border: .Some(p.accent)
+        border_w: 1.0
+        radius: 11.0
+        corners: .Squircle
+        glass: .Surface
+        glass_rim: .Some(ui.GlassRim {
+            width: 0.95
+            glow_spread: 14.0
+            glow: if light { 0.10 } else { 0.16 }
+            prism: 0.42
+            sheen: 0.46
+            corner: 0.44
+            wash: 0.04
+        })
+        shadow_blur: 12.0
+        shadow_dy: 3.0
+        shadow_alpha: p.shadow_alpha
+        animate: true
+        transition: .Curve(SPRING_SNAPPY)
+    })
+    let halo_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xCE4559, 0.24)), corners: .Circle })
+    let dot_st = v.style(ui.Style { bg: .Some(p.accent), corners: .Circle })
+    let title_st = v.style(ui.Style { color: .Some(p.text), font: ty.body_medium, text_trim: .Cap })
+    let sub_st = v.style(ui.Style { color: .Some(p.text_muted), font: ty.meta, text_trim: .Cap })
+    let btn_lbl = v.style(ui.Style { color: .Some(p.primary_text), font: ty.label, text_trim: .Cap })
+
+    v.row("upd-banner", ui.Box { style: banner_st, w: .Fill, pad: ui.Insets.xy(14.0, 10.0), gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.row("upd-b-l", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            v.row("upd-b-h", ui.Box { style: halo_st, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.rect("upd-b-d", ui.Box { style: dot_st, w: .Fixed { pt: 7.5 }, h: .Fixed { pt: 7.5 } })
+            }
+            v.col("upd-b-tx", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                v.text("upd-b-t", "Blurb $tag is available", title_st)
+                v.text("upd-b-s", "Running $APP_VERSION · New release ready on GitHub", sub_st)
+            }
+        }
+        v.row("upd-b-r", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            draw_primary_icon_btn("upd-b-dl", p, Msg.OpenUpdateRelease, mut v) { mut v =>
+                icon_sparkles(mut v, "upd-b-ic", 12.0, p.primary_text)
+                v.text("upd-b-dlt", "Download", btn_lbl)
+            }
+            draw_ghost_btn("upd-b-x", p, Msg.DismissUpdateBanner, mut v) { mut v =>
+                icon_close(mut v, "upd-b-xi", 9.5, p.text_muted)
+            }
+        }
+    }
+}
+
+// Software Updates row inside Settings -> General.
+pub fn draw_settings_updates_row(s: AppState, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
+    let tac_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_tactile_btn(p, ty.label) })
+    let pri_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_primary_btn(p, ty.label) })
+    let ok_bg = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x10B981, 0.15))
+        border: .Some(ui.Color.from_rgb(0x34D399, 0.45))
+        border_w: 1.0
+        radius: 13.0
+        corners: .Capsule
+    })
+    let ok_dot = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x34D399, 1.0)), corners: .Circle })
+    let ok_txt = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x34D399, 1.0)), font: ty.small, text_trim: .Cap })
+
+    let sub = match s.update_status {
+        .Checking => "Checking GitHub Releases…"
+        .UpToDate => "You're on the latest release ($APP_VERSION)"
+        .Available => match s.update_available {
+            .Some(t) => "Blurb $t is available (installed: $APP_VERSION)"
+            .None => "New release available on GitHub"
+        }
+        .Error => "Couldn't reach GitHub — check connection and retry"
+        .Idle => "Installed $APP_VERSION · checks GitHub Releases quietly"
+    }
+
+    draw_setting_row("sg-upd", "Software updates", sub, p, ty, mut v) { mut v =>
+        if s.update_status == .UpToDate {
+            v.row("sg-upd-ok", ui.Box { style: ok_bg, w: .Hug, h: .Fixed { pt: 26.0 }, pad: ui.Insets.xy(10.0, 0.0), gap: 6.0, align: .Center }) { mut v =>
+                v.rect("sg-upd-od", ui.Box { style: ok_dot, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
+                v.text("sg-upd-ot", "Up to date", ok_txt)
+            }
+        }
+        if s.update_available is .Some(tag) {
+            v.button_styled("sg-upd-dl", "Download $tag", pri_btn, Msg.OpenUpdateRelease)
+        }
+        let chk_lbl = if s.update_status == .Checking { "Checking…" } else { "Check Now" }
+        v.button_styled("sg-upd-chk", chk_lbl, tac_btn, Msg.CheckForUpdates)
+    }
+}

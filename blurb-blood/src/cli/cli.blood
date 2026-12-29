@@ -188,10 +188,11 @@ priv fn cli_remove(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
 }
 
 // Returns .Some(exit_code) when a CLI subcommand was handled, or .None to launch the GUI.
-pub fn try_run_cli(args: Vec<str>) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, blurb_host.IpcHost } {
+pub fn try_run_cli(args: Vec<str>) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, blurb_host.IpcHost, blurb_host.SystemHost } {
     if args.is_empty() {
         return .None
     }
+    let _ = blurb_host.SystemHost.attach_console()
     match args[0] {
         "mcp" => .Some(run_mcp_server())
         "add" => .Some(cli_add(args))
