@@ -92,23 +92,7 @@ jobs:
           "$BLOOD" --db "$DB" test src/model/model_tests.blood src/storage/storage_tests.blood src/ui/app_ui_tests.blood
           mkdir -p dist/win-stage ../release-out
           "$BLOOD" --db "$DB" build --release cmd/blurb -o dist/win-stage/Blurb.exe
-          python - <<'PY'
-import struct
-p = "dist/win-stage/Blurb.exe"
-data = bytearray(open(p, "rb").read())
-assert data[:2] == b"MZ", "not a PE executable"
-pe_off = struct.unpack_from("<I", data, 0x3C)[0]
-assert data[pe_off:pe_off+4] == b"PE\x00\x00", "missing PE signature"
-opt_off = pe_off + 24
-magic = struct.unpack_from("<H", data, opt_off)[0]
-assert magic == 0x20B, f"expected PE32+ (0x20B), got {hex(magic)}"
-sub_off = opt_off + 68
-old_sub = struct.unpack_from("<H", data, sub_off)[0]
-struct.pack_into("<H", data, sub_off, 2)       # IMAGE_SUBSYSTEM_WINDOWS_GUI (zero console window!)
-struct.pack_into("<I", data, opt_off + 64, 0)  # clear optional PE checksum
-open(p, "wb").write(data)
-print(f"Patched {p}: PE Subsystem {old_sub} -> 2 (WINDOWS_GUI)")
-PY
+          python scripts/patch-win-gui.py dist/win-stage/Blurb.exe
           "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${TAG}-windows-x64.zip" -C dist/win-stage Blurb.exe
           ls -lh ../release-out
 
