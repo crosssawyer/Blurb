@@ -141,15 +141,36 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                 }
             }
         } else if s.onboarding_step == 2 {
+            let perm_count: u64 = (if s.perm_screen_cap { 1 } else { 0 }) + (if s.perm_ax { 1 } else { 0 })
+            let all_ok = s.perm_screen_cap && s.perm_ax
+            let ok_sub = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x34D399, 1.0)), font: ty.mono, text_trim: .Cap })
             v.text("w2-t", "macOS Permissions", title_st)
-            v.text("w2-b", "Only Screen Recording is needed — global shortcuts work immediately with zero Accessibility prompt.", sub_st)
+            if all_ok {
+                v.text("w2-b", "✓ 2 of 2 permissions allowed — instant captures & Web/App UI Mode are active!", ok_sub)
+            } else {
+                v.text("w2-b", "$perm_count of 2 allowed · Click Allow below — Blurb detects & confirms each permission live.", sub_st)
+            }
             v.col("w2-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
-                draw_setting_row("w2-sr-row", "1. Screen Recording (Required)", if s.perm_screen_cap { "✓ Granted — instant native ScreenCaptureKit reticle active" } else { "Required for instant high-DPI region captures" }, p, ty, mut v) { mut v =>
-                    v.button_styled("w2-sr", if s.perm_screen_cap { "✓ Granted" } else { "Allow Screen Recording" }, if s.perm_screen_cap { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE })
+                draw_setting_row(
+                    "w2-sr-row",
+                    "1. Screen Recording (Required)",
+                    if s.perm_screen_cap { "Allowed — instant native ScreenCaptureKit captures active" } else { "Required for instant high-DPI region & UI Mode captures" },
+                    p, ty, mut v,
+                ) { mut v =>
+                    draw_perm_badge("w2-sr", s.perm_screen_cap, "Allow Screen Recording →", p, ty, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE }, mut v)
                 }
-                h_seam(p, "w2-sep", mut v)
-                draw_setting_row("w2-hk-row", "2. Global Shortcuts (Ready)", "⌥⇧S Capture · ⌥⇧N Quick Note · ⌥⇧T Inbox work out of the box", p, ty, mut v) { mut v =>
-                    draw_keycap("w2-hk-ok", "✓ Active", p, ty, mut v)
+                h_seam(p, "w2-sep1", mut v)
+                draw_setting_row(
+                    "w2-ax-row",
+                    "2. Accessibility (Web & App UI Mode)",
+                    if s.perm_ax { "Allowed — magnetic element auto-snap active in Chrome, Safari, Arc, Electron & macOS apps" } else { "Unlocks per-element snapping in websites & native apps during UI Mode (⌥⇧U)" },
+                    p, ty, mut v,
+                ) { mut v =>
+                    draw_perm_badge("w2-ax", s.perm_ax, "Allow Accessibility →", p, ty, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_ACCESSIBILITY }, mut v)
+                }
+                h_seam(p, "w2-sep2", mut v)
+                draw_setting_row("w2-hk-row", "3. Global Shortcuts (Always Ready)", "⌥⇧S Capture · ⌥⇧U UI Mode · ⌥⇧N Quick Note · ⌥⇧T Inbox", p, ty, mut v) { mut v =>
+                    draw_perm_badge("w2-hk-ok", true, "Allowed", p, ty, Msg.ShowFloatingHud, mut v)
                 }
             }
         } else {

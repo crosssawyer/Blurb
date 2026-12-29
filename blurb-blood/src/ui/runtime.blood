@@ -50,133 +50,10 @@ priv fn sync_hotkeys(hk_h: u64, kb: Keybinds) needs { blurb_host.HotkeyHost } {
     if kc3 != 0xFFFF && m3 != 0 {
         let _ = blurb_host.HotkeyHost.set_slot(hk_h, blurb_host.HK_SLOT_TOGGLE_INBOX, kc3, m3)
     }
-}
-
-priv fn bar_pos_mode(s: AppState) -> u64 {
-    match s.store.hud_position {
-        .Bottom => 0
-        .Top => 1
-        .Notch => 2
+    let (kc4, m4) = parse_mac_accelerator(kb.ui_mode)
+    if kc4 != 0xFFFF && m4 != 0 {
+        let _ = blurb_host.HotkeyHost.set_slot(hk_h, blurb_host.HK_SLOT_UI_MODE, kc4, m4)
     }
-}
-
-priv fn finish_bits(f: HudFinish) -> u64 {
-    match f {
-        .Clean => 0
-        .LiquidGlassPrism => 4
-        .TitaniumAfterburner => 8
-        .MetallicCaustic => 12
-    }
-}
-
-priv fn bar_style_flags(s: AppState, light_g: bool) -> u64 {
-    let lb: u64 = if light_g { 1 } else { 0 }
-    let cb: u64 = if s.store.hud_density == .Compact { 2 } else { 0 }
-    lb + cb + finish_bits(s.store.hud_finish)
-}
-
-priv fn stack_style_flags(s: AppState, light_g: bool) -> u64 {
-    let lb: u64 = if light_g { 1 } else { 0 }
-    let fb: u64 = if s.store.pin_style == .Framed { 2 } else { 0 }
-    lb + fb + finish_bits(s.store.hud_finish)
-}
-
-priv fn present_native_bar(s: AppState, active_id: u64, force_stack: bool) needs { blurb_host.BarHost } {
-    let theme = ThemePreset.from_str(s.store.theme)
-    let accent = theme.accent_hex()
-    let light_g = theme.uses_light_glass()
-    let png_path = ""
-    let dims = s.capture_hud_dims.clone()
-    let src_app = s.capture_hud_src.clone()
-    if active_id > 0 {
-        for item in s.store.items {
-            if item.id == active_id {
-                if item.image_path is .Some(p) { png_path = p.clone() }
-                if item.image_width > 0 && item.image_height > 0 { dims = "${item.image_width}×${item.image_height}" }
-                if item.source_app is .Some(a) && !a.is_empty() { src_app = a.clone() }
-            }
-        }
-    }
-    let sc = if s.pin_stack.item_ids.is_empty() { 1 } else { s.pin_stack.item_ids.len() }
-    let si = if s.pin_stack.selected_idx < sc { s.pin_stack.selected_idx } else { 0 }
-    if force_stack || s.store.capture_ui_style == .FloatingStack {
-        let _ = blurb_host.BarHost.hide()
-        blurb_host.bar_show_stack(
-            active_id,
-            png_path,
-            s.store.pin_dock.index(),
-            s.store.auto_hide_secs,
-            sc,
-            si,
-            accent,
-            stack_style_flags(s, light_g),
-        )
-    } else {
-        let _ = blurb_host.BarHost.hide_stack()
-        blurb_host.bar_show(
-            active_id,
-            png_path,
-            dims,
-            src_app,
-            bar_pos_mode(s),
-            s.store.auto_hide_secs,
-            sc,
-            si,
-            accent,
-            bar_style_flags(s, light_g),
-        )
-    }
-}
-
-priv fn finalize_captured_file(mut s: AppState, exp_p: str, raw_p: str, w: u32, h: u32, src_app: Option<str>) needs {
-    std.sys.Fs,
-    blurb_host.SystemHost,
-    blurb_host.AudioHost,
-    blurb_host.BarHost,
-} {
-    let _ = try {
-        let bytes = std.sys.Fs.read(exp_p)?
-        std.sys.Fs.write(raw_p, bytes)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
-    let item = s.store.add_item(
-        "",
-        [],
-        src_app.clone(),
-        .Some(exp_p.clone()),
-        .Some(raw_p.clone()),
-        w,
-        h,
-        false,
-        s.now_unix,
-    )
-    if s.store.auto_copy {
-        let _ = copy_png_to_clipboard(exp_p)
-    }
-    trigger_cue(.Shutter, s.store)
-
-    s.filter = .Snaps
-    s.capture_hud_id = item.id
-    s.capture_hud_dims = "${w}×${h}"
-    s.capture_hud_src = match src_app {
-        .Some(a) => a.clone()
-        .None => "Ready to paste"
-    }
-    // Push onto floating capture stack so back-to-back screenshots get a clean `1/N` switcher
-    let next_stack: Vec<u64> = [item.id]
-    for prev in s.pin_stack.item_ids {
-        if prev != item.id && prev != 0 && next_stack.len() < 12 {
-            next_stack.push(prev)
-        }
-    }
-    s.pin_stack.item_ids = move next_stack
-    s.pin_stack.selected_idx = 0
-    s.pin_stack.open = true
-    s.floating_hud_open = true
-    present_native_bar(s, item.id, false)
-    s.dirty = true
 }
 
 priv fn start_capture(mut s: AppState) needs {
@@ -197,7 +74,7 @@ priv fn start_capture(mut s: AppState) needs {
     let (raw_p, exp_p) = alloc_media_paths(next_id)
     let src_app = frontmost_app_name()
     if capture_interactive_to_png(exp_p) is .Some((w, h)) {
-        finalize_captured_file(mut s, exp_p, raw_p, w, h, src_app)
+        finalize_captured_file(mut s, exp_p, raw_p, w, h, src_app, .None, false)
     }
 }
 
@@ -285,7 +162,7 @@ pub fn run_gui() -> u8 needs {
     runner.set_quit_policy(ui.app.QuitPolicy.Explicit)
 
     let last_badge: u64 = 999_999
-    let fast_poll = false
+    let idle_ms: u64 = 1000
     let uploaded_grain_theme: u64 = 999
     let swatches_uploaded = false
     let demo_uploaded = false
@@ -328,10 +205,10 @@ pub fn run_gui() -> u8 needs {
 
             // Trigger our native Liquid Glass Bar or minimal Square Floating Stack!
             if s.hud_reveal_gen != prev_hud_gen {
-                present_native_bar(s, s.capture_hud_id, false)
+                present_native_bar(s, s.capture_hud_id, false, false)
             } else if s.pin_reveal_gen != prev_pin_gen {
                 let pid = if !s.pin_stack.item_ids.is_empty() { s.pin_stack.item_ids[0] } else { s.capture_hud_id }
-                present_native_bar(s, pid, true)
+                present_native_bar(s, pid, true, false)
             } else if (was_hud_open && !s.floating_hud_open) || (was_pin_open && !s.pin_stack.open) {
                 let _ = blurb_host.BarHost.hide()
                 let _ = blurb_host.BarHost.hide_stack()
@@ -342,6 +219,10 @@ pub fn run_gui() -> u8 needs {
             if s.pending_capture {
                 s.pending_capture = false
                 start_capture(mut s)
+            }
+            if s.pending_ui_mode {
+                s.pending_ui_mode = false
+                start_ui_mode(mut s)
             }
             if s.annotate.pending_save {
                 s.annotate.pending_save = false
@@ -367,6 +248,7 @@ pub fn run_gui() -> u8 needs {
                     let _ = blurb_host.SystemHost.request_ax()
                 }
                 let _ = blurb_host.SystemHost.open_privacy_pane(kind)
+                s.perm_watch_until_ms = blurb_host.SystemHost.epoch_ms() + 45_000
             }
             let url_opt = std.mem.take(mut s.pending_open_url)
             if url_opt is .Some(u) { let _ = blurb_host.open_url(u) }
@@ -405,36 +287,55 @@ pub fn run_gui() -> u8 needs {
             runner.invalidate(WinId.Main)
         }
 
-        // 0b. Poll live macOS permission state while on Onboarding or Settings -> Shortcuts
-        if state.page == .Onboarding || (state.page == .Settings && state.settings_tab == .Shortcuts) {
+        // 0b. Always monitor macOS permission state after bootstrap — celebrate & confirm live the moment access is allowed!
+        if host_bootstrapped {
             let sr = blurb_host.SystemHost.screen_cap_trusted() != 0
             let ax = blurb_host.SystemHost.ax_trusted() != 0
             if sr != state.perm_screen_cap || ax != state.perm_ax {
+                let sr_gained = sr && !state.perm_screen_cap
+                let ax_gained = ax && !state.perm_ax
                 state.perm_screen_cap = sr
                 state.perm_ax = ax
+                if sr_gained || ax_gained {
+                    let msg = if sr_gained && ax_gained {
+                        "Screen Recording & Accessibility allowed ✓"
+                    } else if sr_gained {
+                        "Screen Recording allowed — instant capture ready"
+                    } else {
+                        "Accessibility allowed — Web & App UI Mode active"
+                    }
+                    state.status_banner = msg.clone()
+                    state.banner_gen += 1
+                    state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 3600
+                    state.banner_remaining = 1.0
+                    let th = ThemePreset.from_str(state.store.theme)
+                    blurb_host.bar_show_toast(msg, true, bar_pos_mode(state), th.accent_hex(), bar_style_flags(state, th.uses_light_glass()))
+                    trigger_cue(.Check, state.store)
+                }
                 runner.invalidate(WinId.Main)
             }
         }
 
-        // Adaptive idle cadence: 16ms during reticle drag, 45ms during 2.8s GPU toast countdown, 1000ms at idle (~0.0% CPU!)
+        // Adaptive idle cadence: 32ms during picker/toast, 250ms while waiting on System Settings, 1000ms at idle (~0.0% CPU!)
+        let now_ms_tick = blurb_host.SystemHost.epoch_ms()
         let toast_active = !state.status_banner.is_empty() && state.banner_expires_ms > 0
         if toast_active {
-            let now_ms = blurb_host.SystemHost.epoch_ms()
-            if now_ms >= state.banner_expires_ms {
+            if now_ms_tick >= state.banner_expires_ms {
                 state.status_banner = ""
                 state.banner_expires_ms = 0
                 state.banner_remaining = 0.0
                 runner.invalidate(WinId.Main)
             } else {
-                let rem = (state.banner_expires_ms - now_ms).to_f32() / 2800.0
+                let rem = (state.banner_expires_ms - now_ms_tick).to_f32() / 2800.0
                 state.banner_remaining = rem
                 runner.invalidate(WinId.Main)
             }
         }
-        let want_fast = state.picker_active || (!state.status_banner.is_empty() && state.banner_expires_ms > 0)
-        if want_fast != fast_poll {
-            runner.set_idle_wait_ms(if want_fast { 32 } else { 1000 })
-            fast_poll = want_fast
+        let watching_perms = state.perm_watch_until_ms > now_ms_tick || state.page == .Onboarding || (state.page == .Settings && state.settings_tab == .Shortcuts)
+        let target_ms: u64 = if state.picker_active || state.ui_picker_active || toast_active { 32 } else if watching_perms { 250 } else { 1000 }
+        if target_ms != idle_ms {
+            runner.set_idle_wait_ms(target_ms)
+            idle_ms = target_ms
         }
 
         // 1. Poll prewarmed native capture reticle
@@ -451,18 +352,75 @@ pub fn run_gui() -> u8 needs {
                 let wh: [u64; 2] = [0u64, 0u64]
                 let pb = std.bytes.of_str(exp_p)
                 if blurb_host.CaptureHost.capture_rect_png(did[0], rect[0], rect[1], rect[2], rect[3], pb.view_of(), mut wh) != 0 {
-                    finalize_captured_file(mut state, exp_p, raw_p, wh[0].to_u32(), wh[1].to_u32(), src_app)
+                    finalize_captured_file(mut state, exp_p, raw_p, wh[0].to_u32(), wh[1].to_u32(), src_app, .None, false)
                     let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
                     state.dirty = false
                     runner.invalidate(WinId.Main)
-                } else if capture_interactive_to_png(exp_p) is .Some((fw, fh)) {
-                    finalize_captured_file(mut state, exp_p, raw_p, fw, fh, src_app)
-                    let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
-                    state.dirty = false
+                } else {
+                    state.status_banner = "Screen Recording permission required — see Settings → Shortcuts"
+                    state.banner_gen += 1
+                    state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 3600
+                    state.banner_remaining = 1.0
                     runner.invalidate(WinId.Main)
                 }
             } else if pst == 3 {
                 state.picker_active = false
+            }
+        }
+
+        // 1b. Poll Hybrid OS-wide UI Mode Inspector (AX element click + drag marquee for video frames/Blurb)
+        if state.ui_picker_active {
+            let did: [u64; 1] = [0u64]
+            let rect: [f64; 4] = [0.0; 4]
+            let meta_buf: [u8; 256] = [0u8; 256]
+            let meta_len: [u64; 1] = [0u64]
+            let ust = blurb_host.CaptureHost.ui_picker_poll(mut did, mut rect, mut meta_buf, mut meta_len)
+            if ust == 2 {
+                state.ui_picker_active = false
+                let meta_str = blurb_host.slice_to_str(meta_buf, meta_len[0]).trim()
+                // Split "AppName · ElementMeta" so app attribution uses the real hovered window (not Blurb!)
+                let src_app: Option<str> = frontmost_app_name()
+                let elem_opt: Option<str> = if meta_str.is_empty() { .None } else { .Some(meta_str.clone()) }
+                let parts = meta_str.split(" · ")
+                if parts.len() >= 2 {
+                    let app_part = parts[0].trim()
+                    if !app_part.is_empty() { src_app = .Some(app_part) }
+                    let rest = ""
+                    for pi in 1..parts.len() {
+                        if pi > 1 { rest.push(" · ") }
+                        rest.push(parts[pi].trim())
+                    }
+                    elem_opt = if rest.is_empty() { .None } else { .Some(rest) }
+                }
+                let next_id = if state.store.next_id > 0 { state.store.next_id } else { 1 }
+                let (raw_p, exp_p) = alloc_media_paths(next_id)
+                let _ = try { ensure_dirs()?; true } catch { std.sys.IoError { .. } => false }
+                let wh: [u64; 2] = [0u64, 0u64]
+                let pb = std.bytes.of_str(exp_p)
+                if blurb_host.CaptureHost.capture_rect_png(did[0], rect[0], rect[1], rect[2], rect[3], pb.view_of(), mut wh) != 0 {
+                    finalize_captured_file(mut state, exp_p, raw_p, wh[0].to_u32(), wh[1].to_u32(), src_app, elem_opt, true)
+                    let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
+                    state.dirty = false
+                    runner.invalidate(WinId.Main)
+                } else {
+                    state.ui_mode_active = false
+                    state.status_banner = "Screen Recording permission required — see Settings → Shortcuts"
+                    state.banner_gen += 1
+                    state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 3600
+                    state.banner_remaining = 1.0
+                    runner.invalidate(WinId.Main)
+                }
+            } else if ust == 3 {
+                // Esc in UI Mode: exit loop & expand Burst Tray with "Copy for Agent" ready!
+                state.ui_picker_active = false
+                state.ui_mode_active = false
+                if !state.pin_stack.item_ids.is_empty() {
+                    let top_id = state.pin_stack.item_ids[0]
+                    state.capture_hud_id = top_id
+                    state.floating_hud_open = true
+                    present_native_bar(state, top_id, true, true)
+                    trigger_cue(.PopOff, state.store)
+                }
             }
         }
 
@@ -521,83 +479,20 @@ pub fn run_gui() -> u8 needs {
                     let _ = blurb_host.SystemHost.activate_app()
                 }
                 runner.invalidate(WinId.Main)
+            } else if slot == blurb_host.HK_SLOT_UI_MODE {
+                start_ui_mode(mut state)
+                trigger_cue(.PopOff, state.store)
             }
         }
 
-        // 4b. Poll interactive Native Liquid Glass Floating Capture Bar actions
+        // 4b. Poll interactive Native Liquid Glass Floating Capture Bar / Burst Stack actions
         let bar_id_buf: [u64; 1] = [0u64]
         let bar_txt_buf: [u8; 1024] = [0u8; 1024]
         let bar_len_buf: [u64; 1] = [0u64]
         let bar_act = blurb_host.BarHost.poll(mut bar_id_buf, mut bar_txt_buf, mut bar_len_buf)
         if bar_act != 0 {
-            let bid = bar_id_buf[0]
-            if bar_act == blurb_host.BAR_ACT_NOTE_SUBMIT {
-                let note_txt = blurb_host.slice_to_str(bar_txt_buf, bar_len_buf[0]).trim()
-                if !note_txt.is_empty() {
-                    if bid > 0 {
-                        for i in 0..state.store.items.len() {
-                            if state.store.items[i].id == bid {
-                                state.store.items[i].blurb = note_txt.clone()
-                                state.store.items[i].tags = extract_hashtags(note_txt.clone())
-                                state.store.items[i].is_todo = true
-                            }
-                        }
-                    } else {
-                        let _ = state.store.add_item(note_txt, [], .Some("HUD"), .None, .None, 0, 0, true, unix_now())
-                    }
-                    let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
-                    trigger_cue(.Save, state.store)
-                    runner.invalidate(WinId.Main)
-                }
-            } else if bar_act == blurb_host.BAR_ACT_PROMOTE_TODO {
-                if bid > 0 {
-                    let _ = state.store.promote_to_todo(bid)
-                    let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
-                }
-                trigger_cue(.Check, state.store)
-                runner.invalidate(WinId.Main)
-            } else if bar_act == blurb_host.BAR_ACT_ANNOTATE {
-                if bid > 0 {
-                    reduce(mut state, Msg.OpenAnnotate { id: bid })
-                } else {
-                    state.page = .Inbox
-                }
-                state.main_open = true
-                let _ = blurb_host.SystemHost.activate_app()
-                trigger_cue(.Tick, state.store)
-                runner.invalidate(WinId.Main)
-            } else if bar_act == blurb_host.BAR_ACT_COPY {
-                if bid > 0 {
-                    for item in state.store.items {
-                        if item.id == bid {
-                            if item.image_path is .Some(p) && !p.is_empty() {
-                                let _ = copy_png_to_clipboard(p)
-                            }
-                        }
-                    }
-                }
-                trigger_cue(.Tick, state.store)
-            } else if bar_act == blurb_host.BAR_ACT_CYCLE_STACK {
-                if state.pin_stack.item_ids.len() > 1 {
-                    state.pin_stack.selected_idx = (state.pin_stack.selected_idx + 1) % state.pin_stack.item_ids.len()
-                    let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
-                    present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack)
-                    trigger_cue(.Thock, state.store)
-                }
-            } else if bar_act == blurb_host.BAR_ACT_TOGGLE_PIN {
-                state.pin_stack.pinned_hold = !state.pin_stack.pinned_hold
-                trigger_cue(.Pin, state.store)
-            } else if bar_act == blurb_host.BAR_ACT_OPEN_INBOX {
-                state.main_open = true
-                state.page = .Inbox
-                let _ = blurb_host.SystemHost.activate_app()
-                runner.invalidate(WinId.Main)
-            } else if bar_act == blurb_host.BAR_ACT_DISMISSED {
-                state.floating_hud_open = false
-                state.pin_stack.open = false
-            } else if bar_act == blurb_host.BAR_ACT_SET_DOCK {
-                state.store.pin_dock = PinDock.from_index(bid)
-                let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
+            let note_raw = blurb_host.slice_to_str(bar_txt_buf, bar_len_buf[0])
+            if handle_bar_action(mut state, bar_act, bar_id_buf[0], note_raw) {
                 runner.invalidate(WinId.Main)
             }
         }
@@ -627,7 +522,7 @@ pub fn run_gui() -> u8 needs {
                 let _ = blurb_host.SystemHost.activate_app()
                 runner.invalidate(WinId.Main)
             } else if cmd == blurb_host.STATUS_CMD_SHOW_HUD {
-                present_native_bar(state, state.capture_hud_id, false)
+                present_native_bar(state, state.capture_hud_id, false, false)
                 trigger_cue(.PopOff, state.store)
             } else if cmd == blurb_host.STATUS_CMD_QUIT {
                 runner.request_quit()
@@ -678,8 +573,10 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
     let _ = store.add_item("Ask R&D team if Blood headless PNG checks can replace UI tests #rd", [], .Some("HUD"), .None, .None, 0, 0, true, 1_699_992_800)
     let _ = store.add_item("Redact employee SSNs on Q1 onboarding export before sharing with HR leads #hr", [], .Some("Chrome"), .Some("/tmp/s2.png"), .None, 840, 520, true, 1_699_997_600)
     let _ = store.add_item("Check PTC corridor telemetry spike near MP 142 before Thursday sync #rail #exec", [], .Some("Signal Monitor"), .Some("/tmp/s1.png"), .None, 1280, 720, true, 1_699_999_820)
+    store.items[0].element_info = .Some("AXButton \"Export CSV\"")
 
     let state = AppState.initial(move store, 1_700_000_000, "~/Documents/Blurb")
+    state.selected_ids = [3, 2]
     state.capture_hud_src = "Captured from Chrome"
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
@@ -707,8 +604,15 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
     ) {
         let mh = runner.window_handle(WinId.Main)
         if step == 1 && mh != 0 {
+            let _ = upload_demo_preview_texture(mh)
+            let _ = upload_demo_to_slot(mh, item_thumb_slot(2))
+            let _ = upload_demo_to_slot(mh, item_thumb_slot(3))
+            upload_appearance_swatches(mh)
+            state.main_thumbs = [2, 3]
+            state.perm_screen_cap = true
+            state.perm_ax = true
             state.store.theme = "obsidian"
-            state.status_banner = "Promoted #27 to To-Dos"
+            state.status_banner = "Copied 2 items for Agent"
             state.banner_remaining = 0.72
             runner.invalidate(WinId.Main)
         } else if step == 5 && mh != 0 {
@@ -717,8 +621,33 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
             state.status_banner = "Copied PNG to clipboard"
             state.banner_remaining = 0.65
             runner.invalidate(WinId.Main)
-        } else if step == 10 && mh != 0 {
+        } else if step == 9 && mh != 0 {
             let _ = ui.WindowHost.screenshot(mh, "$out_dir/blood-inbox-porcelain.png")
+            state.store.theme = "obsidian"
+            state.status_banner = ""
+            state.page = .Annotate
+            state.annotate.item_id = 3
+            state.annotate.tool = .Arrow
+            state.annotate.note_draft = "Check PTC corridor telemetry spike near MP 142 before Thursday sync #rail #exec"
+            state.annotate.add_to_todo = true
+            state.annotate.annotations = [
+                Annotation { kind: .Blur, x0: 0.22, y0: 0.44, x1: 0.46, y1: 0.72 },
+                Annotation { kind: .Rect, x0: 0.48, y0: 0.38, x1: 0.72, y1: 0.66 },
+                Annotation { kind: .Arrow, x0: 0.28, y0: 0.30, x1: 0.52, y1: 0.48 },
+            ]
+            runner.invalidate(WinId.Main)
+        } else if step == 13 && mh != 0 {
+            let _ = ui.WindowHost.screenshot(mh, "$out_dir/blood-annotate.png")
+            state.page = .Settings
+            state.settings_tab = .General
+            runner.invalidate(WinId.Main)
+        } else if step == 17 && mh != 0 {
+            let _ = ui.WindowHost.screenshot(mh, "$out_dir/blood-settings.png")
+            state.page = .Onboarding
+            state.onboarding_step = 3
+            runner.invalidate(WinId.Main)
+        } else if step == 21 && mh != 0 {
+            let _ = ui.WindowHost.screenshot(mh, "$out_dir/blood-wizard.png")
             let _ = blurb_host.bar_snapshot("$out_dir/blood-bar-obsidian.png", false)
             let _ = blurb_host.bar_snapshot("$out_dir/blood-bar-porcelain.png", true)
             let _ = blurb_host.BarHost.snapshot(std.bytes.of_str("$out_dir/blood-bar-note.png").view_of(), 2)
@@ -727,6 +656,7 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
             let _ = blurb_host.BarHost.snapshot(std.bytes.of_str("$out_dir/blood-notch-compact.png").view_of(), 5)
             let _ = blurb_host.stack_snapshot("$out_dir/blood-stack-square.png", false)
             let _ = blurb_host.BarHost.stack_snapshot(std.bytes.of_str("$out_dir/blood-stack-framed.png").view_of(), 3)
+            let _ = blurb_host.BarHost.stack_snapshot(std.bytes.of_str("$out_dir/blood-stack-tray.png").view_of(), 4)
             runner.request_quit()
         }
         step += 1

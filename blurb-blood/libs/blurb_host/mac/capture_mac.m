@@ -160,8 +160,7 @@
 static BlurbReticlePanel *g_reticle_panel = nil;
 static _Atomic uint64_t g_picker_state = 0; // 0=idle, 1=open, 2=captured, 3=cancelled
 static uint64_t g_picker_display_id = 0;
-static double g_picker_rect[4] = {0, 0, 0, 0};        // display-local top-left (for SCK)
-static double g_picker_global_rect[4] = {0, 0, 0, 0}; // global top-left (for screencapture -R)
+static double g_picker_rect[4] = {0, 0, 0, 0}; // display-local top-left (for SCK & screencapture)
 
 static BOOL g_reticle_cursor_pushed = NO;
 
@@ -191,9 +190,6 @@ uint64_t blurb_mac_picker_open(void) {
                 atomic_store(&g_picker_state, 3);
                 return;
             }
-            NSScreen *primary = [[NSScreen screens] firstObject];
-            CGFloat primaryTop = primary ? (primary.frame.origin.y + primary.frame.size.height) : (scr.frame.origin.y + scr.frame.size.height);
-
             NSDictionary *desc = scr.deviceDescription;
             NSNumber *num = desc[@"NSScreenNumber"];
             g_picker_display_id = num ? num.unsignedLongLongValue : (uint64_t)CGMainDisplayID();
@@ -220,13 +216,6 @@ uint64_t blurb_mac_picker_open(void) {
                     g_picker_rect[1] = local_tl_y;
                     g_picker_rect[2] = (double)localRect.size.width;
                     g_picker_rect[3] = (double)localRect.size.height;
-                    // Global top-left (for Apple screencapture -R)
-                    double gx = (double)(f.origin.x + localRect.origin.x);
-                    double gy = (double)(primaryTop - (f.origin.y + localRect.origin.y + localRect.size.height));
-                    g_picker_global_rect[0] = gx;
-                    g_picker_global_rect[1] = gy;
-                    g_picker_global_rect[2] = (double)localRect.size.width;
-                    g_picker_global_rect[3] = (double)localRect.size.height;
                     blurb_reticle_close_main();
                     atomic_store(&g_picker_state, 2);
                     if (NSApp) {
@@ -291,10 +280,14 @@ static BOOL blurb_write_cgimage_png(CGImageRef cg, NSString *dstPath) {
     return ok;
 }
 
-static BOOL blurb_capture_via_screencapture_rect(NSString *dst, uint64_t *out_wh, uint64_t wh_cap) {
-    NSString *rectArg = [NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f",
-        g_picker_global_rect[0], g_picker_global_rect[1],
-        g_picker_global_rect[2], g_picker_global_rect[3]];
+static BOOL blurb_capture_via_screencapture_rect(
+    uint64_t display_id, double x, double y, double w, double h,
+    NSString *dst, uint64_t *out_wh, uint64_t wh_cap
+) {
+    CGRect db = CGDisplayBounds((CGDirectDisplayID)display_id);
+    double gx = db.origin.x + x;
+    double gy = db.origin.y + y;
+    NSString *rectArg = [NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f", gx, gy, w, h];
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
     task.arguments = @[@"-x", @"-R", rectArg, @"-t", @"png", dst];
@@ -389,7 +382,7 @@ uint64_t blurb_mac_capture_rect_png(
             }
         }
 
-        // Reliable exact-rect fallback via Apple's signed /usr/sbin/screencapture -R (zero double-drag!)
-        return blurb_capture_via_screencapture_rect(dst, out_wh, wh_cap) ? 1 : 0;
+        // Reliable exact-rect fallback via Apple's signed /usr/sbin/screencapture -R (works for both Reticle & UI Mode!)
+        return blurb_capture_via_screencapture_rect(display_id, x, y, w, h, dst, out_wh, wh_cap) ? 1 : 0;
     }
 }

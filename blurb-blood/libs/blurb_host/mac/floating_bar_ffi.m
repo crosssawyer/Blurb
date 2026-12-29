@@ -160,6 +160,29 @@ BlurbBarButton *blurb_bar_add_btn(NSView *parent, NSRect frame, NSString * _Null
     return b;
 }
 
+NSView *blurb_bar_glass_card(NSView *inner, NSRect frame, CGFloat rad, BOOL light, CGFloat shadowOp, CGFloat shadowRad, CGFloat shadowDy) {
+    inner.frame = NSMakeRect(0, 0, frame.size.width, frame.size.height);
+    BOOL liq = NO;
+    NSView *gv = blurb_bar_make_glass(inner, rad, light, &liq);
+    gv.frame = frame;
+    gv.wantsLayer = YES;
+    gv.layer.shadowColor = [NSColor blackColor].CGColor;
+    gv.layer.shadowOpacity = (float)shadowOp;
+    gv.layer.shadowRadius = shadowRad;
+    gv.layer.shadowOffset = CGSizeMake(0.0, shadowDy);
+    return gv;
+}
+
+void blurb_bar_spring_pop(NSView *v, CGFloat dy, CGFloat scale, double dur, double bounce, NSString *key) {
+    v.wantsLayer = YES;
+    CGSize sz = v.bounds.size;
+    CATransform3D st = CATransform3DMakeTranslation(sz.width * 0.5, sz.height * 0.5 + dy, 0.0);
+    st = CATransform3DScale(st, scale, scale, 1.0);
+    st = CATransform3DTranslate(st, -sz.width * 0.5, -sz.height * 0.5, 0.0);
+    [v.layer addAnimation:blurb_bar_spring(@"transform", dur, bounce,
+        [NSValue valueWithCATransform3D:st], [NSValue valueWithCATransform3D:CATransform3DIdentity]) forKey:key];
+}
+
 BOOL blurb_bar_write_view_png(NSView *v, NSString *dst, NSColor * _Nullable pillBg) {
     NSRect b = v.bounds;
     if (dst.length == 0 || b.size.width < 1.0 || b.size.height < 1.0) return NO;
@@ -231,6 +254,15 @@ BOOL blurb_bar_write_view_png(NSView *v, NSString *dst, NSColor * _Nullable pill
     (void)e;
     if (self.draggingCard && self.window && self.onDragEnd) self.onDragEnd(self.window.frame.origin);
     self.draggingCard = NO;
+}
+- (void)scrollWheel:(NSEvent *)e {
+    if (!self.onWheelStep) return;
+    CGFloat d = (fabs(e.scrollingDeltaY) >= fabs(e.scrollingDeltaX)) ? e.scrollingDeltaY : e.scrollingDeltaX;
+    if (fabs(d) < 0.8) return;
+    double now = CACurrentMediaTime();
+    if (now - self.lastWheelTime < 0.14) return;
+    self.lastWheelTime = now;
+    self.onWheelStep(d < 0 ? 1 : -1);
 }
 @end
 
@@ -320,5 +352,194 @@ BOOL blurb_bar_write_view_png(NSView *v, NSString *dst, NSColor * _Nullable pill
     [rimCol setStroke];
     pill.lineWidth = (self.finishMode == 0) ? 0.85 : 1.20;
     [pill stroke];
+}
+@end
+
+@interface BlurbBurstTrayView ()
+@property (nonatomic, strong) NSArray<NSNumber *> *ids;
+@property (nonatomic, strong) NSArray<NSNumber *> *pins;
+@property (nonatomic, strong) NSArray<NSImage *> *thumbs;
+@end
+
+@implementation BlurbBurstTrayView
+- (instancetype)initWithFrame:(NSRect)f {
+    self = [super initWithFrame:f];
+    if (self) {
+        self.wantsLayer = YES;
+        self.hoverIdx = -1;
+        self.accentHex = 0xCE4559u;
+        self.ids = @[]; self.pins = @[]; self.thumbs = @[];
+    }
+    return self;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (void)setBurstIds:(NSArray<NSNumber *> *)ids pinned:(NSArray<NSNumber *> *)pins thumbs:(NSArray<NSImage *> *)thumbs {
+    self.ids = ids ?: @[];
+    self.pins = pins ?: @[];
+    self.thumbs = thumbs ?: @[];
+    [self setNeedsDisplay:YES];
+}
+- (NSUInteger)burstCount { return self.ids.count; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.ta) [self removeTrackingArea:self.ta];
+    self.ta = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                           options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                             owner:self
+                                          userInfo:nil];
+    [self addTrackingArea:self.ta];
+}
+- (NSRect)clearBtnRect {
+    return NSMakeRect(self.bounds.size.width - 46.0, self.bounds.size.height - 25.0, 38.0, 19.0);
+}
+- (NSRect)agentBtnRect {
+    return NSMakeRect(self.bounds.size.width - 152.0, self.bounds.size.height - 25.0, 102.0, 19.0);
+}
+- (NSRect)pickBtnRect {
+    return NSMakeRect(self.bounds.size.width - 210.0, self.bounds.size.height - 25.0, 54.0, 19.0);
+}
+- (NSRect)slotRectAt:(NSUInteger)i {
+    return NSMakeRect(10.0 + (CGFloat)i * 62.0, 9.0, 56.0, 40.0);
+}
+- (NSRect)popBtnRectForSlot:(NSRect)sr {
+    return NSMakeRect(NSMaxX(sr) - 15.0, NSMaxY(sr) - 15.0, 14.0, 14.0);
+}
+- (void)mouseMoved:(NSEvent *)e {
+    NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
+    BOOL hc = NSPointInRect(pt, [self clearBtnRect]);
+    BOOL ha = NSPointInRect(pt, [self agentBtnRect]);
+    BOOL hp = NSPointInRect(pt, [self pickBtnRect]);
+    NSInteger hi = -1;
+    for (NSUInteger i = 0; i < self.ids.count; i++) {
+        if (NSPointInRect(pt, [self slotRectAt:i])) { hi = (NSInteger)i; break; }
+    }
+    if (hc != self.hoverClear || ha != self.hoverAgent || hp != self.hoverPick || hi != self.hoverIdx) {
+        self.hoverClear = hc; self.hoverAgent = ha; self.hoverPick = hp; self.hoverIdx = hi;
+        [self setNeedsDisplay:YES];
+    }
+}
+- (void)mouseExited:(NSEvent *)e { (void)e; self.hoverIdx = -1; self.hoverClear = NO; self.hoverAgent = NO; self.hoverPick = NO; [self setNeedsDisplay:YES]; }
+- (void)mouseDown:(NSEvent *)e {
+    NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
+    if (NSPointInRect(pt, [self pickBtnRect])) {
+        if (self.onPickNext) self.onPickNext();
+        return;
+    }
+    if (NSPointInRect(pt, [self agentBtnRect])) {
+        if (self.onCopyAgent) self.onCopyAgent();
+        return;
+    }
+    if (NSPointInRect(pt, [self clearBtnRect])) {
+        if (self.onClearUnpinned) self.onClearUnpinned();
+        return;
+    }
+    for (NSUInteger i = 0; i < self.ids.count; i++) {
+        NSRect sr = [self slotRectAt:i];
+        if (!NSPointInRect(pt, sr)) continue;
+        uint64_t iid = self.ids[i].unsignedLongLongValue;
+        if (NSPointInRect(pt, [self popBtnRectForSlot:sr])) {
+            if (self.onPopItem) self.onPopItem(iid);
+        } else if (self.onSelectItem) {
+            self.onSelectItem(iid);
+        }
+        return;
+    }
+}
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    NSRect b = self.bounds;
+    uint32_t acc = self.accentHex ? self.accentHex : 0xCE4559u;
+    BOOL lm = self.lightMode;
+    NSColor *ink = lm ? [NSColor colorWithWhite:0.08 alpha:0.90] : [NSColor colorWithWhite:1.0 alpha:0.90];
+    NSString *hdr = [NSString stringWithFormat:@"Burst (%lu)", (unsigned long)self.ids.count];
+    [hdr drawAtPoint:NSMakePoint(11.0, b.size.height - 22.0) withAttributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:11.0 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: ink,
+    }];
+
+    // Compact "+ Pick" pill button to snap another UI element into the burst
+    NSRect pr0 = [self pickBtnRect];
+    [(lm ? [NSColor colorWithWhite:0.0 alpha:(self.hoverPick ? 0.14 : 0.08)]
+         : [NSColor colorWithWhite:1.0 alpha:(self.hoverPick ? 0.22 : 0.12)]) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:pr0 xRadius:9.5 yRadius:9.5] fill];
+    NSString *pl = @"+ Pick";
+    NSDictionary *pa = @{ NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: ink };
+    NSSize psz = [pl sizeWithAttributes:pa];
+    [pl drawAtPoint:NSMakePoint(pr0.origin.x + round((pr0.size.width - psz.width) * 0.5), pr0.origin.y + round((pr0.size.height - psz.height) * 0.5)) withAttributes:pa];
+
+    // Prominent Garnet Red "Copy for Agent" pill button (bundles all burst PNG paths + notes!)
+    NSRect ar = [self agentBtnRect];
+    [blurb_rgb_color(acc, self.hoverAgent ? 1.0 : 0.88) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:ar xRadius:9.5 yRadius:9.5] fill];
+    blurb_bar_draw_symbol(@"sparkles", 9.5, NSFontWeightSemibold, [NSColor whiteColor], NSMakeRect(ar.origin.x + 5.0, ar.origin.y + 3.0, 12.0, 12.0));
+    NSString *al = @"Copy for Agent";
+    NSDictionary *aa = @{ NSFontAttributeName: [NSFont systemFontOfSize:10.0 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: [NSColor whiteColor] };
+    NSSize asz = [al sizeWithAttributes:aa];
+    [al drawAtPoint:NSMakePoint(ar.origin.x + 19.0, ar.origin.y + round((ar.size.height - asz.height) * 0.5)) withAttributes:aa];
+
+    // Compact subtle "Clear" button right of Copy for Agent
+    NSRect cr = [self clearBtnRect];
+    if (self.hoverClear) {
+        [(lm ? [NSColor colorWithWhite:0.0 alpha:0.08] : [NSColor colorWithWhite:1.0 alpha:0.14]) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:cr xRadius:6.0 yRadius:6.0] fill];
+    }
+    NSString *cl = @"Clear";
+    NSDictionary *ca = @{ NSFontAttributeName: [NSFont systemFontOfSize:10.5 weight:NSFontWeightMedium],
+                          NSForegroundColorAttributeName: lm ? [NSColor colorWithWhite:0.12 alpha:0.72] : [NSColor colorWithWhite:1.0 alpha:0.70] };
+    NSSize cs = [cl sizeWithAttributes:ca];
+    [cl drawAtPoint:NSMakePoint(cr.origin.x + round((cr.size.width - cs.width) * 0.5), cr.origin.y + round((cr.size.height - cs.height) * 0.5)) withAttributes:ca];
+
+    [(lm ? [NSColor colorWithWhite:0.0 alpha:0.10] : [NSColor colorWithWhite:1.0 alpha:0.12]) setFill];
+    NSRectFill(NSMakeRect(10.0, b.size.height - 28.0, b.size.width - 20.0, 0.75));
+
+    for (NSUInteger i = 0; i < self.ids.count; i++) {
+        NSRect sr = [self slotRectAt:i];
+        uint64_t iid = self.ids[i].unsignedLongLongValue;
+        uint64_t fl = (i < self.pins.count) ? self.pins[i].unsignedLongLongValue : 0ULL;
+        BOOL sel = (iid == self.activeItemId);
+        BOOL pinned = (fl & 1ULL) != 0;
+        BOOL noted = (fl & 2ULL) != 0;
+        BOOL hov = ((NSInteger)i == self.hoverIdx);
+
+        [NSGraphicsContext saveGraphicsState];
+        NSBezierPath *clip = [NSBezierPath bezierPathWithRoundedRect:sr xRadius:8.0 yRadius:8.0];
+        [clip addClip];
+        if (i < self.thumbs.count) {
+            NSImage *img = self.thumbs[i];
+            NSSize isz = img.size;
+            if (isz.width > 0 && isz.height > 0) {
+                CGFloat sc = fmax(sr.size.width / isz.width, sr.size.height / isz.height);
+                CGFloat dw = isz.width * sc, dh = isz.height * sc;
+                [img drawInRect:NSMakeRect(sr.origin.x + (sr.size.width - dw) * 0.5, sr.origin.y + (sr.size.height - dh) * 0.5, dw, dh)];
+            }
+        }
+        [NSGraphicsContext restoreGraphicsState];
+
+        NSBezierPath *rim = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(sr, 0.5, 0.5) xRadius:8.0 yRadius:8.0];
+        if (sel) { [blurb_rgb_color(acc, 1.0) setStroke]; rim.lineWidth = 2.0; }
+        else { [[NSColor colorWithWhite:1.0 alpha:(hov ? 0.52 : 0.20)] setStroke]; rim.lineWidth = 0.85; }
+        [rim stroke];
+
+        if (pinned) {
+            NSRect pd = NSMakeRect(sr.origin.x + 4.0, NSMaxY(sr) - 11.0, 7.0, 7.0);
+            [blurb_rgb_color(acc, 1.0) setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:pd] fill];
+            [[NSColor whiteColor] setStroke];
+            NSBezierPath *ps = [NSBezierPath bezierPathWithOvalInRect:pd]; ps.lineWidth = 0.75; [ps stroke];
+        }
+        if (noted) {
+            NSRect nd = NSMakeRect(sr.origin.x + 4.0, sr.origin.y + 4.0, 7.0, 7.0);
+            [[NSColor colorWithSRGBRed:0.13 green:0.78 blue:0.39 alpha:1.0] setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:nd] fill];
+            [[NSColor whiteColor] setStroke];
+            NSBezierPath *ns = [NSBezierPath bezierPathWithOvalInRect:nd]; ns.lineWidth = 0.75; [ns stroke];
+        }
+        if (hov) {
+            NSRect pr = [self popBtnRectForSlot:sr];
+            [[NSColor colorWithWhite:0.06 alpha:0.84] setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:pr] fill];
+            blurb_bar_draw_symbol(@"xmark", 8.0, NSFontWeightBold, [NSColor whiteColor], pr);
+        }
+    }
 }
 @end

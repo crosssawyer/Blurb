@@ -9,6 +9,7 @@ priv struct McpToolArgs {
     pub tag: Option<str> = .None
     pub text: Option<str> = .None
     pub id: Option<u64> = .None
+    pub limit: Option<u64> = .None
     pub message: Option<str> = .None
 }
 
@@ -34,7 +35,7 @@ priv fn json_esc(s: str) -> str {
 }
 
 priv fn mcp_tools_json() -> str {
-    "{\"tools\":[{\"name\":\"list_blurbs\",\"description\":\"List Blurb to-dos and screenshot captures\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\",\"enum\":[\"open\",\"done\",\"snaps\",\"all\"]},\"tag\":{\"type\":\"string\"}}}},{\"name\":\"add_blurb\",\"description\":\"Add a new quick note or to-do with optional #tags\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}},{\"name\":\"complete_blurb\",\"description\":\"Mark a Blurb to-do item complete by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"delete_blurb\",\"description\":\"Delete a Blurb item by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"notify_hud\",\"description\":\"Pulse the running Blurb HUD with a toast notification\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}}]}"
+    "{\"tools\":[{\"name\":\"list_blurbs\",\"description\":\"List Blurb to-dos and screenshot captures\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\",\"enum\":[\"open\",\"done\",\"snaps\",\"all\"]},\"tag\":{\"type\":\"string\"}}}},{\"name\":\"get_review_bundle\",\"description\":\"Return the latest visual UI review screenshots, element metadata, and user notes formatted as an agent-ready Markdown bundle\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}},{\"name\":\"add_blurb\",\"description\":\"Add a new quick note or to-do with optional #tags\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}},{\"name\":\"complete_blurb\",\"description\":\"Mark a Blurb to-do item complete by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"delete_blurb\",\"description\":\"Delete a Blurb item by id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},{\"name\":\"notify_hud\",\"description\":\"Pulse the running Blurb HUD with a toast notification\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}}]}"
 }
 
 priv fn mcp_exec_tool(params: McpCallParams) -> str needs {
@@ -70,6 +71,18 @@ priv fn mcp_exec_tool(params: McpCallParams) -> str needs {
             }
         }
         return std.json.encode(matched)
+    }
+    if params.name == "get_review_bundle" {
+        let store = load_store()
+        let lim = args.limit ?? 6
+        let picked: Vec<CaptureItem> = []
+        for item in store.items {
+            if picked.len() >= lim { break }
+            if !item.done && (item.has_image() || !item.blurb.trim().is_empty()) {
+                picked.push(item.clone())
+            }
+        }
+        return format_agent_bundle(picked)
     }
     if params.name == "add_blurb" {
         let txt = (args.text ?? "").trim()

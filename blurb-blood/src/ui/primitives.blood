@@ -219,6 +219,40 @@ pub fn draw_keycap(key: str, label: str, p: Palette, ty: TypeScale, mut v: ui.Vi
     }
 }
 
+// Explicit live macOS permission badge: vivid Emerald "✓ Allowed" when trusted vs Garnet primary "Allow →" when needed.
+pub fn draw_perm_badge(
+    key: str,
+    allowed: bool,
+    grant_label: str,
+    p: Palette,
+    ty: TypeScale,
+    move msg: Msg,
+    mut v: ui.View<Msg>,
+) {
+    if allowed {
+        let ok_bg = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x10B981, 0.16))
+            hover_bg: .Some(ui.Color.from_rgb(0x10B981, 0.24))
+            border: .Some(ui.Color.from_rgb(0x34D399, 0.52))
+            border_w: 1.0
+            radius: 14.0
+            corners: .Capsule
+            animate: true
+            transition: .Curve(SPRING_SNAPPY)
+        })
+        let ok_dot = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x34D399, 1.0)), corners: .Circle })
+        let ok_txt = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x34D399, 1.0)), font: ty.label, text_trim: .Cap })
+        v.row(key, ui.Box { style: ok_bg, w: .Hug, h: .Fixed { pt: 28.0 }, pad: ui.Insets.xy(11.0, 0.0), gap: 6.0, align: .Center }) { mut v =>
+            v.on_click(move msg)
+            v.rect("$key-d", ui.Box { style: ok_dot, w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 } })
+            v.text("$key-t", "Allowed", ok_txt)
+        }
+    } else {
+        let pri_btn = v.style(ui.Style { text_align: .Some(.Center), text_trim: .Cap, ..style_primary_btn(p, ty.label) })
+        v.button_styled(key, grant_label, pri_btn, move msg)
+    }
+}
+
 // GPU-accelerated Liquid Glass Prism in-app notification toast (zero layout shift, auto-dismissing).
 pub fn draw_gpu_toast(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScale, mut v: ui.View<Msg>) {
     if s.status_banner.is_empty() { return }

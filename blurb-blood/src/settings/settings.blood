@@ -440,10 +440,15 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
 
                 if show_key {
                     v.col("sk-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
-                        if str_contains_ci("Shortcuts Capture Quick Note Inbox Annotate Pin rebind permissions", query) {
+                        if str_contains_ci("Shortcuts Capture UI Mode Quick Note Inbox Annotate Pin rebind permissions", query) {
                             draw_setting_row("sk-cap", "Capture screen region", "Click to rebind global region capture shortcut", p, ty, mut v) { mut v =>
                                 let is_rec = s.recording_bind == .Some(.Capture)
                                 v.button_styled("kc-cap", if is_rec { "Choose below…" } else { s.store.keybinds.display(.Capture) }, if is_rec { pri_btn } else { tac_btn }, Msg.StartRecordBind { slot: .Capture })
+                            }
+                            h_seam(p, "sk-d0", mut v)
+                            draw_setting_row("sk-ui", "UI Mode (inspect & annotate)", "Click to rebind global element inspector shortcut", p, ty, mut v) { mut v =>
+                                let is_rec = s.recording_bind == .Some(.UiMode)
+                                v.button_styled("kc-ui", if is_rec { "Choose below…" } else { s.store.keybinds.display(.UiMode) }, if is_rec { pri_btn } else { tac_btn }, Msg.StartRecordBind { slot: .UiMode })
                             }
                             h_seam(p, "sk-d1", mut v)
                             draw_setting_row("sk-note", "Quick note", "Click to rebind quick note shortcut", p, ty, mut v) { mut v =>
@@ -459,6 +464,7 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
                                 h_seam(p, "sk-drec", mut v)
                                 draw_setting_row("sk-rec", "Rebind ${slot.label()}", "Select a conflict-free macOS chord", p, ty, mut v) { mut v =>
                                     v.button_styled("rec-1", "⌥⇧S", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+s" })
+                                    v.button_styled("rec-u", "⌥⇧U", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+u" })
                                     v.button_styled("rec-2", "⌥⇧N", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+n" })
                                     v.button_styled("rec-3", "⌥⇧T", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+t" })
                                     v.button_styled("rec-4", "⌥⇧4", tac_btn, Msg.ApplyRecordedBind { accel: "alt+shift+4" })
@@ -470,12 +476,12 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
                                 v.button_styled("sk-rst-b", "Reset Defaults", tac_btn, Msg.ResetKeybinds)
                             }
                             h_seam(p, "sk-d4", mut v)
-                            draw_setting_row("sk-priv-sr", "Screen Recording", if s.perm_screen_cap { "Granted — instant native reticle capture enabled" } else { "Required for instant ScreenCaptureKit captures" }, p, ty, mut v) { mut v =>
-                                v.button_styled("sk-sr", if s.perm_screen_cap { "✓ Granted" } else { "Allow Screen Recording" }, if s.perm_screen_cap { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE })
+                            draw_setting_row("sk-priv-sr", "Screen Recording", if s.perm_screen_cap { "Allowed — instant native ScreenCaptureKit captures active" } else { "Required for instant ScreenCaptureKit captures" }, p, ty, mut v) { mut v =>
+                                draw_perm_badge("sk-sr", s.perm_screen_cap, "Allow Screen Recording →", p, ty, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_SCREEN_CAPTURE }, mut v)
                             }
                             h_seam(p, "sk-d5", mut v)
-                            draw_setting_row("sk-priv-ax", "Accessibility (Optional)", if s.perm_ax { "Granted — global ⌥⇧S / ⌥⇧N / ⌥⇧T shortcuts active" } else { "Optional — global Carbon hotkeys already work without Accessibility" }, p, ty, mut v) { mut v =>
-                                v.button_styled("sk-ax", if s.perm_ax { "✓ Granted" } else { "Allow Accessibility" }, if s.perm_ax { tac_btn } else { pri_btn }, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_ACCESSIBILITY })
+                            draw_setting_row("sk-priv-ax", "Accessibility (Web & App UI Mode)", if s.perm_ax { "Allowed — element auto-snap active in Chrome, Safari, Arc, Electron & macOS apps" } else { "Unlocks per-element snapping in websites & native apps during UI Mode (⌥⇧U)" }, p, ty, mut v) { mut v =>
+                                draw_perm_badge("sk-ax", s.perm_ax, "Allow Accessibility →", p, ty, Msg.OpenPrivacyPane { kind: blurb_host.PRIVACY_ACCESSIBILITY }, mut v)
                             }
                         }
                     }

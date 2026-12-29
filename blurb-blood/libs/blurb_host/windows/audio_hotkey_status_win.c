@@ -139,6 +139,7 @@ uint64_t blurb_mac_hotkey_start(void) {
     ctx->slot_vk[1] = 'S'; ctx->slot_mod[1] = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
     ctx->slot_vk[2] = 'N'; ctx->slot_mod[2] = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
     ctx->slot_vk[3] = 'T'; ctx->slot_mod[3] = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
+    ctx->slot_vk[4] = 'U'; ctx->slot_mod[4] = MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
     ctx->thread = CreateThread(NULL, 0, win_hotkey_thread, ctx, 0, &ctx->tid);
     if (!ctx->thread) { free(ctx); return 0; }
     return (uint64_t)(uintptr_t)ctx;

@@ -26,6 +26,9 @@ void blurb_bar_main_async(dispatch_block_t blk);
 @class BlurbFloatingPanel;
 BlurbFloatingPanel *blurb_bar_make_panel(NSRect frame, BOOL hasShadow, NSInteger level);
 BlurbBarButton *blurb_bar_add_btn(NSView *parent, NSRect frame, NSString * _Nullable label, NSString * _Nullable sym, BOOL primary, BOOL subtle, BOOL puck, NSString * _Nullable tip, void (^onPress)(void));
+NSView *blurb_bar_glass_card(NSView *inner, NSRect frame, CGFloat rad, BOOL light, CGFloat shadowOp, CGFloat shadowRad, CGFloat shadowDy);
+void blurb_bar_spring_pop(NSView *v, CGFloat dy, CGFloat scale, double dur, double bounce, NSString *key);
+void blurb_bar_draw_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSColor *fg, NSRect box);
 
 @interface BlurbStackStageView : NSView
 @property (nonatomic, assign) NSRect trackingRect;
@@ -38,6 +41,8 @@ BlurbBarButton *blurb_bar_add_btn(NSView *parent, NSRect frame, NSString * _Null
 @property (nonatomic, copy, nullable) void (^onHover)(BOOL hov);
 @property (nonatomic, copy, nullable) void (^onDragMove)(NSPoint nextOrigin, CGFloat vx);
 @property (nonatomic, copy, nullable) void (^onDragEnd)(NSPoint finalOrigin);
+@property (nonatomic, copy, nullable) void (^onWheelStep)(NSInteger delta);
+@property (nonatomic, assign) double lastWheelTime;
 @property (nonatomic, strong, nullable) NSTrackingArea *ta;
 @end
 
@@ -122,6 +127,25 @@ BlurbBarButton *blurb_bar_add_btn(NSView *parent, NSRect frame, NSString * _Null
 @property (nonatomic, assign) BOOL lightMode;
 @property (nonatomic, assign) uint32_t accentHex;
 @property (nonatomic, assign) uint64_t finishMode;
+@end
+
+// Expandable Clear Liquid Glass Burst Tray (mouse + keyboard friendly, up to 6 simultaneous snaps!)
+@interface BlurbBurstTrayView : NSView
+@property (nonatomic, assign) BOOL lightMode;
+@property (nonatomic, assign) uint32_t accentHex;
+@property (nonatomic, assign) uint64_t activeItemId;
+@property (nonatomic, assign) NSInteger hoverIdx;
+@property (nonatomic, assign) BOOL hoverClear;
+@property (nonatomic, assign) BOOL hoverAgent;
+@property (nonatomic, assign) BOOL hoverPick;
+@property (nonatomic, copy, nullable) void (^onSelectItem)(uint64_t itemId);
+@property (nonatomic, copy, nullable) void (^onPopItem)(uint64_t itemId);
+@property (nonatomic, copy, nullable) void (^onClearUnpinned)(void);
+@property (nonatomic, copy, nullable) void (^onCopyAgent)(void);
+@property (nonatomic, copy, nullable) void (^onPickNext)(void);
+@property (nonatomic, strong, nullable) NSTrackingArea *ta;
+- (void)setBurstIds:(NSArray<NSNumber *> *)ids pinned:(NSArray<NSNumber *> *)pins thumbs:(NSArray<NSImage *> *)thumbs;
+- (NSUInteger)burstCount;
 @end
 
 NS_ASSUME_NONNULL_END

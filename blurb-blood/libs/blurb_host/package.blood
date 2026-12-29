@@ -18,6 +18,7 @@ Package {
                 "mac/hotkey_mac.m",
                 "mac/status_mac.m",
                 "mac/capture_mac.m",
+                "mac/ui_picker_mac.m",
                 "mac/drag_mac.m",
                 "mac/ipc_mac.m",
                 "mac/floating_bar_views.m",

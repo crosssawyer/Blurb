@@ -4,6 +4,7 @@ namespace blurb_host
 pub const HK_SLOT_CAPTURE: u64 = 1
 pub const HK_SLOT_QUICK_NOTE: u64 = 2
 pub const HK_SLOT_TOGGLE_INBOX: u64 = 3
+pub const HK_SLOT_UI_MODE: u64 = 4
 
 pub const STATUS_CMD_CAPTURE: u64 = 1
 pub const STATUS_CMD_QUICK_NOTE: u64 = 2
@@ -29,6 +30,12 @@ pub const BAR_ACT_TOGGLE_PIN: u64 = 6
 pub const BAR_ACT_OPEN_INBOX: u64 = 7
 pub const BAR_ACT_DISMISSED: u64 = 8
 pub const BAR_ACT_SET_DOCK: u64 = 9
+pub const BAR_ACT_POP_ITEM: u64 = 10
+pub const BAR_ACT_SELECT_ITEM: u64 = 11
+pub const BAR_ACT_CLEAR_UNPINNED: u64 = 12
+pub const BAR_ACT_CYCLE_PREV: u64 = 13
+pub const BAR_ACT_COPY_AGENT: u64 = 14
+pub const BAR_ACT_UI_MODE: u64 = 15
 
 pub extern service SystemHost {
     fn now_ns() -> u64 = "blurb_mac_now_ns"
@@ -56,6 +63,8 @@ pub extern service SystemHost {
 pub extern service CaptureHost {
     fn picker_open() -> u64 = "blurb_mac_picker_open"
     fn picker_poll(mut out_did: [u64], mut out_rect: [f64]) -> u64 = "blurb_mac_picker_poll"
+    fn ui_picker_open() -> u64 = "blurb_mac_ui_picker_open"
+    fn ui_picker_poll(mut out_did: [u64], mut out_rect: [f64], mut out_meta: [u8], mut out_meta_len: [u64]) -> u64 = "blurb_mac_ui_picker_poll"
     fn capture_rect_png(did: u64, x: f64, y: f64, w: f64, h: f64, path: [u8], mut out_wh: [u64]) -> u64 = "blurb_mac_capture_rect_png"
 }
 
@@ -112,6 +121,11 @@ pub extern service BarHost {
         accent_hex: u64,
         light_glass: u64,
     ) -> u64 = "blurb_mac_stack_show"
+    fn set_burst(
+        item_ids: [u64],
+        pinned_flags: [u64],
+        paths_nl: [u8],
+    ) -> u64 = "blurb_mac_stack_set_burst"
     fn hide_stack() -> u64 = "blurb_mac_stack_hide"
     fn stack_snapshot(out_png: [u8], light_glass: u64) -> u64 = "blurb_mac_stack_snapshot"
 }
@@ -223,6 +237,11 @@ pub fn bar_show_stack(
         item_id, pb.view_of(), dock_idx, auto_hide_secs,
         stack_count, stack_idx, accent_hex, style_flags,
     )
+}
+
+pub fn bar_set_burst(item_ids: [u64], pinned_flags: [u64], paths_nl: str) needs { BarHost } {
+    let pb = std.bytes.of_str(paths_nl)
+    let _ = BarHost.set_burst(item_ids, pinned_flags, pb.view_of())
 }
 
 pub fn bar_show_toast(msg: str, is_agent: bool, pos_mode: u64, accent_hex: u64, style_flags: u64) needs { BarHost } {

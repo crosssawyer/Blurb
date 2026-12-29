@@ -54,12 +54,12 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_OUT" "$APP_DIR/Contents/MacOS/blurb"
 chmod +x "$APP_DIR/Contents/MacOS/blurb"
 
-# Bundle AppIcon.icns (prefer prebuilt AppIcon.icns from parent dist/, else synthesize from icon.png)
-PREBUILT_ICNS="$ROOT/../dist/Blurb.app/Contents/Resources/AppIcon.icns"
+# Bundle AppIcon.icns directly from our programmatic v1.0.0 Thinking Blurb icon generator
 ICON_PNG="$ROOT/../docs/screenshots/icon.png"
-if [ -f "$PREBUILT_ICNS" ]; then
-  cp "$PREBUILT_ICNS" "$APP_DIR/Contents/Resources/AppIcon.icns"
-elif [ -f "$ICON_PNG" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+if [ -f "$ROOT/scripts/gen_icon.py" ] && command -v python3 >/dev/null 2>&1; then
+  python3 "$ROOT/scripts/gen_icon.py" --png "$ICON_PNG" --icns "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null 2>&1 || true
+fi
+if [ ! -f "$APP_DIR/Contents/Resources/AppIcon.icns" ] && [ -f "$ICON_PNG" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
   ICONSET="$STAGE_DIR/AppIcon.iconset"
   rm -rf "$ICONSET"
   mkdir -p "$ICONSET"

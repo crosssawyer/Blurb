@@ -170,8 +170,12 @@ NS_ASSUME_NONNULL_END
             return YES;
         }
         if (ss.noteMode || ss.toastMode) return NO;
-        if (ev.keyCode == 48 || ev.keyCode == 49) {
+        if (ev.keyCode == 48 || ev.keyCode == 49 || ev.keyCode == 124) {
             if (ss.stackCount > 1) { [ss pulseBarScale:0.96]; blurb_bar_enqueue_event(5, ss.itemId, nil); return YES; }
+            return NO;
+        }
+        if (ev.keyCode == 123) {
+            if (ss.stackCount > 1) { [ss pulseBarScale:0.96]; blurb_bar_enqueue_event(13, ss.itemId, nil); return YES; }
             return NO;
         }
         NSString *ch = ev.charactersIgnoringModifiers.lowercaseString;
@@ -286,7 +290,12 @@ NS_ASSUME_NONNULL_END
     self.btnTodo = blurb_bar_add_btn(body, NSZeroRect, nil, @"checkmark.circle", NO, YES, NO, @"Save to To-Dos (T)", ^{ [ws triggerTodo]; });
     self.btnAnnotate = blurb_bar_add_btn(body, NSZeroRect, nil, @"pencil.tip.crop.circle", NO, YES, NO, @"Annotate & Privacy Blur (A)", ^{ [ws triggerAnnotate]; });
     self.btnPin = blurb_bar_add_btn(body, NSZeroRect, nil, @"pin", NO, YES, NO, @"Hold on screen (P)", ^{ [ws togglePin]; });
-    self.btnClose = blurb_bar_add_btn(body, NSZeroRect, nil, @"xmark", NO, YES, NO, @"Dismiss (Esc)", ^{ [ws hideAnimated:YES]; blurb_bar_enqueue_event(8, ws.itemId, nil); });
+    self.btnClose = blurb_bar_add_btn(body, NSZeroRect, nil, @"xmark", NO, YES, NO, @"Pop snap / Dismiss (Esc)", ^{
+        __strong typeof(ws) ss = ws;
+        if (!ss) return;
+        if (ss.stackCount > 1 && ss.itemId > 0) { [ss pulseBarScale:0.95]; blurb_bar_enqueue_event(10, ss.itemId, nil); }
+        else { [ss hideAnimated:YES]; blurb_bar_enqueue_event(8, ss.itemId, nil); }
+    });
 
     self.noteWell = [[BlurbPaddedTextField alloc] initWithFrame:NSZeroRect];
     self.noteWell.field.placeholderString = @"Add a note (#tags)…";
@@ -558,28 +567,16 @@ NS_ASSUME_NONNULL_END
     [self.panel makeKeyAndOrderFront:nil];
     if (self.noteMode) [self.panel makeFirstResponder:self.noteWell.field];
     if (playEnter) {
-        NSSize sz = self.surfaceView.bounds.size;
-        self.surfaceView.wantsLayer = YES;
-        CATransform3D start;
         if ([self isNotchMode]) {
-            CGFloat sx = self.compactMode ? 0.44 : 0.52;
-            CGFloat sy = self.compactMode ? 1.00 : 0.34;
-            start = CATransform3DMakeTranslation(sz.width * 0.5, sz.height, 0.0);
-            start = CATransform3DScale(start, sx, sy, 1.0);
-            start = CATransform3DTranslate(start, -sz.width * 0.5, -sz.height, 0.0);
+            NSSize sz = self.surfaceView.bounds.size; self.surfaceView.wantsLayer = YES;
+            CATransform3D st = CATransform3DMakeTranslation(sz.width * 0.5, sz.height, 0.0);
+            st = CATransform3DScale(st, self.compactMode ? 0.44 : 0.52, self.compactMode ? 1.00 : 0.34, 1.0);
+            st = CATransform3DTranslate(st, -sz.width * 0.5, -sz.height, 0.0);
+            [self.surfaceView.layer addAnimation:blurb_bar_spring(@"transform", 0.34, 0.24,
+                [NSValue valueWithCATransform3D:st], [NSValue valueWithCATransform3D:CATransform3DIdentity]) forKey:@"enter"];
         } else {
-            CGFloat dy = (self.posMode == 1) ? 16.0 : -18.0;
-            start = CATransform3DMakeTranslation(sz.width * 0.5, sz.height * 0.5 + dy, 0.0);
-            start = CATransform3DScale(start, 0.90, 0.90, 1.0);
-            start = CATransform3DTranslate(start, -sz.width * 0.5, -sz.height * 0.5, 0.0);
-        }
-        [self.surfaceView.layer addAnimation:blurb_bar_spring(@"transform", 0.34, 0.24,
-            [NSValue valueWithCATransform3D:start], [NSValue valueWithCATransform3D:CATransform3DIdentity]) forKey:@"enter"];
-        if (![self isNotchMode]) {
-            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-                ctx.duration = 0.20;
-                self.panel.animator.alphaValue = 1.0;
-            } completionHandler:nil];
+            blurb_bar_spring_pop(self.surfaceView, (self.posMode == 1) ? 16.0 : -18.0, 0.90, 0.34, 0.24, @"enter");
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) { ctx.duration = 0.20; self.panel.animator.alphaValue = 1.0; } completionHandler:nil];
         }
     }
     [self rescheduleTimer];
@@ -700,6 +697,7 @@ NS_ASSUME_NONNULL_END
     self.posMode = pos; self.compactMode = cmp;
     [self ensurePanelNotch:(pos == 2) light:light accent:acc finish:fin];
     self.itemId = iid; self.pngPath = path ?: @"";
+    self.pinnedHold = (flags & 16ULL) != 0;
     self.dimsText = dims.length > 0 ? dims : @"840×520";
     self.srcText = src.length > 0 ? src : @"Ready";
     self.autoHideSecs = ah; self.stackCount = sc; self.stackIdx = si;

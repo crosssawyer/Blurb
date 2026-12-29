@@ -65,9 +65,19 @@ test "v1.0.0 Floating Stack, PinDock, PinStyle, SoundProfile & Onboarding" {
     reduce(mut state, Msg.PinItem { id: 11 })
     assert state.pin_stack.open
     assert state.pin_stack.item_ids.len() == 2
+    assert stack_is_pinned(state.pin_stack, 10)
+    assert stack_is_pinned(state.pin_stack, 11)
     assert state.pin_stack.selected_idx == 0
     reduce(mut state, Msg.CyclePinStack)
     assert state.pin_stack.selected_idx == 1
+    // Burst lifecycle: unpinned snap added in active burst clears on auto-hide while pinned snaps remain!
+    stack_push_burst(mut state.pin_stack, 12, true)
+    assert state.pin_stack.item_ids.len() == 3
+    assert !stack_is_pinned(state.pin_stack, 12)
+    assert stack_clear_unpinned(mut state.pin_stack)
+    assert state.pin_stack.item_ids.len() == 2
+    assert stack_pop_id(mut state.pin_stack, 11)
+    assert state.pin_stack.item_ids.len() == 1
     reduce(mut state, Msg.ClosePinStack)
     assert !state.pin_stack.open
 }

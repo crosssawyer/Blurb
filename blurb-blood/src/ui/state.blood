@@ -89,10 +89,109 @@ pub struct AnnotateState {
 pub struct PinStackState {
     pub open: bool = false
     pub item_ids: Vec<u64> = []
+    pub pinned_ids: Vec<u64> = []
     pub selected_idx: u64 = 0
     pub pinned_hold: bool = false
     pub opacity_pct: u8 = 100
     pub hovered: bool = false
+}
+
+pub fn stack_is_pinned(ps: PinStackState, id: u64) -> bool {
+    for pid in ps.pinned_ids {
+        if pid == id { return true }
+    }
+    false
+}
+
+pub fn stack_toggle_pin_id(mut ps: PinStackState, id: u64) -> bool {
+    if id == 0 {
+        ps.pinned_hold = !ps.pinned_hold
+        return ps.pinned_hold
+    }
+    let next: Vec<u64> = []
+    let was = false
+    for pid in ps.pinned_ids {
+        if pid == id { was = true } else { next.push(pid) }
+    }
+    if !was { next.push(id) }
+    ps.pinned_ids = move next
+    ps.pinned_hold = !ps.pinned_ids.is_empty()
+    !was
+}
+
+pub fn stack_push_burst(mut ps: PinStackState, id: u64, active_session: bool) {
+    let next: Vec<u64> = [id]
+    if active_session || !ps.pinned_ids.is_empty() {
+        for prev in ps.item_ids {
+            if prev != id && prev != 0 {
+                let keep = active_session || stack_is_pinned(ps, prev)
+                if keep { next.push(prev) }
+            }
+        }
+    }
+    // Cap burst at 6 items (evict oldest unpinned first so pinned cards stay safe!)
+    while next.len() > 6 {
+        let drop_i: u64 = next.len() - 1
+        let found = false
+        let i: u64 = next.len()
+        while i > 1 && !found {
+            i -= 1
+            if !stack_is_pinned(ps, next[i]) {
+                drop_i = i
+                found = true
+            }
+        }
+        let trimmed: Vec<u64> = []
+        for j in 0..next.len() {
+            if j != drop_i { trimmed.push(next[j]) }
+        }
+        next = move trimmed
+    }
+    ps.item_ids = move next
+    ps.selected_idx = 0
+    ps.open = true
+}
+
+pub fn stack_pop_id(mut ps: PinStackState, id: u64) -> bool {
+    let next: Vec<u64> = []
+    for cur in ps.item_ids {
+        if cur != id { next.push(cur) }
+    }
+    let next_pins: Vec<u64> = []
+    for pid in ps.pinned_ids {
+        if pid != id { next_pins.push(pid) }
+    }
+    ps.item_ids = move next
+    ps.pinned_ids = move next_pins
+    ps.pinned_hold = !ps.pinned_ids.is_empty()
+    if ps.item_ids.is_empty() {
+        ps.selected_idx = 0
+        ps.open = false
+        false
+    } else {
+        if ps.selected_idx >= ps.item_ids.len() {
+            ps.selected_idx = ps.item_ids.len() - 1
+        }
+        true
+    }
+}
+
+pub fn stack_clear_unpinned(mut ps: PinStackState) -> bool {
+    let kept: Vec<u64> = []
+    for cur in ps.item_ids {
+        if stack_is_pinned(ps, cur) { kept.push(cur) }
+    }
+    ps.item_ids = move kept
+    if ps.item_ids.is_empty() {
+        ps.selected_idx = 0
+        ps.open = false
+        ps.pinned_hold = false
+        false
+    } else {
+        if ps.selected_idx >= ps.item_ids.len() { ps.selected_idx = 0 }
+        ps.pinned_hold = true
+        true
+    }
 }
 
 pub struct AppState {
@@ -113,12 +212,16 @@ pub struct AppState {
     pub capture_hud_dims: str = "840×520"
     pub capture_hud_src: str = "Captured from macOS"
     pub picker_active: bool = false
+    pub ui_picker_active: bool = false
+    pub ui_mode_active: bool = false
+    pub selected_ids: Vec<u64> = []
     pub pin_stack: PinStackState = PinStackState {}
     pub annotate: AnnotateState = AnnotateState {}
     pub onboarding_step: u64 = 0
     pub wizard_drag_tested: bool = false
     pub perm_screen_cap: bool = false
     pub perm_ax: bool = false
+    pub perm_watch_until_ms: u64 = 0
     pub update_available: Option<str> = .None
     pub has_geist: bool = false
     pub grain_ready: bool = false
@@ -133,6 +236,7 @@ pub struct AppState {
     pub hotkeys_dirty: bool = false
     pub pending_cue: Option<TactileCue> = .None
     pub pending_capture: bool = false
+    pub pending_ui_mode: bool = false
     pub pending_open_folder: bool = false
     pub pending_copy_path: Option<str> = .None
     pub pending_copy_text: Option<str> = .None
@@ -163,6 +267,10 @@ pub enum Msg {
     DismissBanner
     ShowFloatingHud
     TriggerCapture
+    StartUiMode
+    ToggleSelectItem { id: u64 }
+    CopySelectedForAgent
+    ClearSelection
     OpenDataFolder
     SetTheme { preset: ThemePreset }
     SetHudPosition { index: u64 }
@@ -223,16 +331,17 @@ pub fn AppState.initial(move store: StoreData, now_unix: u64, data_folder_label:
     }
 }
 
-priv fn push_pin_id(mut ps: PinStackState, id: u64) {
-    let next: Vec<u64> = [id]
-    for existing in ps.item_ids {
-        if existing != id {
-            next.push(existing)
-        }
+pub fn id_in_list(list: Vec<u64>, target: u64) -> bool {
+    for x in list {
+        if x == target { return true }
     }
-    ps.item_ids = move next
-    ps.selected_idx = 0
-    ps.open = true
+    false
+}
+
+priv fn push_pin_id(mut ps: PinStackState, id: u64) {
+    if !stack_is_pinned(ps, id) { ps.pinned_ids.push(id) }
+    stack_push_burst(mut ps, id, true)
+    ps.pinned_hold = true
 }
 
 priv fn find_item_image(s: AppState, id: u64) -> Option<str> {
@@ -329,6 +438,12 @@ pub fn reduce(mut s: AppState, move msg: Msg) {
         }
         .DeleteItem { id } => {
             if s.store.remove_item(id) {
+                let keep_sel: Vec<u64> = []
+                for sid in s.selected_ids {
+                    if sid != id { keep_sel.push(sid) }
+                }
+                s.selected_ids = move keep_sel
+                let _ = stack_pop_id(mut s.pin_stack, id)
                 show_banner(mut s, "Deleted #$id")
                 s.dirty = true
                 s.pending_cue = .Some(.Tick)
@@ -366,6 +481,39 @@ pub fn reduce(mut s: AppState, move msg: Msg) {
         .TriggerCapture => {
             s.pending_capture = true
             s.pending_cue = .Some(.Tick)
+        }
+        .StartUiMode => {
+            s.pending_ui_mode = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleSelectItem { id } => {
+            let next: Vec<u64> = []
+            let had = false
+            for x in s.selected_ids {
+                if x == id { had = true } else { next.push(x) }
+            }
+            if !had { next.push(id) }
+            s.selected_ids = move next
+            s.pending_cue = .Some(.Tick)
+        }
+        .ClearSelection => {
+            s.selected_ids = []
+            s.pending_cue = .Some(.Tick)
+        }
+        .CopySelectedForAgent => {
+            let bundle_items: Vec<CaptureItem> = []
+            for item in s.store.items {
+                if id_in_list(s.selected_ids, item.id) {
+                    bundle_items.push(item.clone())
+                }
+            }
+            if !bundle_items.is_empty() {
+                let n = bundle_items.len()
+                s.pending_copy_text = .Some(format_agent_bundle(bundle_items))
+                show_banner(mut s, if n == 1 { "Copied 1 item for Agent" } else { "Copied $n items for Agent" })
+                s.selected_ids = []
+                s.pending_cue = .Some(.Save)
+            }
         }
         .OpenDataFolder => { s.pending_open_folder = true }
         .SetTheme { preset } => {

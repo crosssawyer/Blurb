@@ -113,10 +113,11 @@ uint64_t blurb_mac_hotkey_start(void) {
             ctx,
             &ctx->handler
         );
-        // Defaults: Opt+Shift+S (kc=1, mods=5), Opt+Shift+N (kc=45, mods=5), Opt+Shift+T (kc=17, mods=5)
+        // Defaults: Opt+Shift+S (kc=1), Opt+Shift+N (kc=45), Opt+Shift+T (kc=17), Opt+Shift+U (kc=32, UI Mode!)
         blurb_register_slot_main(ctx, 1, 1ULL, 5ULL);
         blurb_register_slot_main(ctx, 2, 45ULL, 5ULL);
         blurb_register_slot_main(ctx, 3, 17ULL, 5ULL);
+        blurb_register_slot_main(ctx, 4, 32ULL, 5ULL);
     };
     if ([NSThread isMainThread]) install();
     else dispatch_sync(dispatch_get_main_queue(), install);

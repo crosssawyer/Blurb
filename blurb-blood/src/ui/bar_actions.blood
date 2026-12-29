@@ -1,0 +1,339 @@
+namespace blurb
+
+// Native Floating Bar, Clear Liquid Glass Burst Stack, UI Mode Rapid Review Loop,
+// and Copy-for-Agent orchestration helpers (kept separate from `runtime.blood` for modularity).
+
+pub fn bar_pos_mode(s: AppState) -> u64 {
+    match s.store.hud_position {
+        .Bottom => 0
+        .Top => 1
+        .Notch => 2
+    }
+}
+
+pub fn finish_bits(f: HudFinish) -> u64 {
+    match f {
+        .Clean => 0
+        .LiquidGlassPrism => 4
+        .TitaniumAfterburner => 8
+        .MetallicCaustic => 12
+    }
+}
+
+pub fn bar_style_flags(s: AppState, light_g: bool) -> u64 {
+    let lb: u64 = if light_g { 1 } else { 0 }
+    let cb: u64 = if s.store.hud_density == .Compact { 2 } else { 0 }
+    lb + cb + finish_bits(s.store.hud_finish)
+}
+
+pub fn stack_style_flags(s: AppState, light_g: bool) -> u64 {
+    let lb: u64 = if light_g { 1 } else { 0 }
+    let fb: u64 = if s.store.pin_style == .Framed { 2 } else { 0 }
+    lb + fb + finish_bits(s.store.hud_finish)
+}
+
+pub fn sync_native_burst(s: AppState) needs { blurb_host.BarHost } {
+    let ids: Vec<u64> = []
+    let pins: Vec<u64> = []
+    let paths = ""
+    let n = s.pin_stack.item_ids.len()
+    for i in 0..n {
+        let id = s.pin_stack.item_ids[i]
+        ids.push(id)
+        let pin_bit: u64 = if stack_is_pinned(s.pin_stack, id) { 1 } else { 0 }
+        let note_bit: u64 = 0
+        if i > 0 { paths.push("\n") }
+        for item in s.store.items {
+            if item.id == id {
+                if item.image_path is .Some(p) { paths.push(p) }
+                if !item.blurb.trim().is_empty() { note_bit = 2 }
+            }
+        }
+        pins.push(pin_bit + note_bit)
+    }
+    blurb_host.bar_set_burst(ids.view_of(), pins.view_of(), paths)
+}
+
+pub fn present_native_bar(s: AppState, active_id: u64, force_stack: bool, open_tray: bool) needs { blurb_host.BarHost } {
+    sync_native_burst(s)
+    let theme = ThemePreset.from_str(s.store.theme)
+    let accent = theme.accent_hex()
+    let light_g = theme.uses_light_glass()
+    let png_path = ""
+    let dims = s.capture_hud_dims.clone()
+    let src_app = s.capture_hud_src.clone()
+    if active_id > 0 {
+        for item in s.store.items {
+            if item.id == active_id {
+                if item.image_path is .Some(p) { png_path = p.clone() }
+                if item.image_width > 0 && item.image_height > 0 { dims = "${item.image_width}×${item.image_height}" }
+                if item.source_app is .Some(a) && !a.is_empty() { src_app = a.clone() }
+            }
+        }
+    }
+    let sc = if s.pin_stack.item_ids.is_empty() { 1 } else { s.pin_stack.item_ids.len() }
+    let si = if s.pin_stack.selected_idx < sc { s.pin_stack.selected_idx } else { 0 }
+    let active_pin_bit: u64 = if stack_is_pinned(s.pin_stack, active_id) { 16 } else { 0 }
+    let tray_bit: u64 = if open_tray { 32 } else { 0 }
+    if force_stack || s.store.capture_ui_style == .FloatingStack {
+        let _ = blurb_host.BarHost.hide()
+        blurb_host.bar_show_stack(
+            active_id,
+            png_path,
+            s.store.pin_dock.index(),
+            s.store.auto_hide_secs,
+            sc,
+            si,
+            accent,
+            stack_style_flags(s, light_g) + active_pin_bit + tray_bit,
+        )
+    } else {
+        let _ = blurb_host.BarHost.hide_stack()
+        blurb_host.bar_show(
+            active_id,
+            png_path,
+            dims,
+            src_app,
+            bar_pos_mode(s),
+            s.store.auto_hide_secs,
+            sc,
+            si,
+            accent,
+            bar_style_flags(s, light_g) + active_pin_bit,
+        )
+    }
+}
+
+pub fn start_ui_mode(mut s: AppState) needs { blurb_host.CaptureHost } {
+    if blurb_host.CaptureHost.ui_picker_open() != 0 {
+        s.ui_picker_active = true
+        s.ui_mode_active = true
+    }
+}
+
+pub fn finalize_captured_file(
+    mut s: AppState,
+    exp_p: str,
+    raw_p: str,
+    w: u32,
+    h: u32,
+    src_app: Option<str>,
+    elem_info: Option<str>,
+    from_ui_mode: bool,
+) needs {
+    std.sys.Fs,
+    blurb_host.SystemHost,
+    blurb_host.AudioHost,
+    blurb_host.BarHost,
+} {
+    let _ = try {
+        let bytes = std.sys.Fs.read(exp_p)?
+        std.sys.Fs.write(raw_p, bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let item = s.store.add_item(
+        "",
+        [],
+        src_app.clone(),
+        .Some(exp_p.clone()),
+        .Some(raw_p.clone()),
+        w,
+        h,
+        from_ui_mode,
+        s.now_unix,
+    )
+    if elem_info is .Some(ei) && !ei.is_empty() && !s.store.items.is_empty() {
+        s.store.items[0].element_info = .Some(ei.clone())
+    }
+    if s.store.auto_copy && !from_ui_mode {
+        let _ = copy_png_to_clipboard(exp_p)
+    }
+    trigger_cue(.Shutter, s.store)
+
+    s.filter = if from_ui_mode { .Open } else { .Snaps }
+    s.capture_hud_id = item.id
+    s.capture_hud_dims = "${w}×${h}"
+    s.capture_hud_src = match src_app {
+        .Some(a) => a.clone()
+        .None => "Ready to paste"
+    }
+    // Active-Session Burst: UI Mode auto-pins every inspected element into the review burst!
+    let active_session = from_ui_mode || s.floating_hud_open || s.pin_stack.open
+    if from_ui_mode && !stack_is_pinned(s.pin_stack, item.id) {
+        s.pin_stack.pinned_ids.push(item.id)
+        s.pin_stack.pinned_hold = true
+    }
+    stack_push_burst(mut s.pin_stack, item.id, active_session)
+    s.floating_hud_open = true
+    present_native_bar(s, item.id, from_ui_mode, false)
+    if from_ui_mode {
+        // Flow A: immediately spring open Quick Note focused for typing or macOS Dictation!
+        let th = ThemePreset.from_str(s.store.theme)
+        let _ = blurb_host.BarHost.open_note(item.id, bar_pos_mode(s), th.accent_hex(), if th.uses_light_glass() { 1 } else { 0 })
+    }
+    s.dirty = true
+}
+
+pub fn handle_bar_action(mut state: AppState, bar_act: u64, bid: u64, note_raw: str) -> bool needs {
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Clock,
+    blurb_host.SystemHost,
+    blurb_host.AudioHost,
+    blurb_host.CaptureHost,
+    blurb_host.BarHost,
+} {
+    let inv = false
+    if bar_act == blurb_host.BAR_ACT_NOTE_SUBMIT {
+        let note_txt = note_raw.trim()
+        if !note_txt.is_empty() {
+            if bid > 0 {
+                for i in 0..state.store.items.len() {
+                    if state.store.items[i].id == bid {
+                        state.store.items[i].blurb = note_txt.clone()
+                        state.store.items[i].tags = extract_hashtags(note_txt.clone())
+                        state.store.items[i].is_todo = true
+                    }
+                }
+            } else {
+                let _ = state.store.add_item(note_txt, [], .Some("HUD"), .None, .None, 0, 0, true, unix_now())
+            }
+            let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
+            sync_native_burst(state)
+            trigger_cue(.Save, state.store)
+            inv = true
+        }
+        // Clean exit from UI Mode after saving note: expand Burst Tray with "+ Pick" & "Copy for Agent" (never traps screen!)
+        if state.ui_mode_active {
+            state.ui_mode_active = false
+            let show_id = if bid > 0 { bid } else if !state.pin_stack.item_ids.is_empty() { state.pin_stack.item_ids[0] } else { state.capture_hud_id }
+            present_native_bar(state, show_id, true, true)
+        }
+    } else if bar_act == blurb_host.BAR_ACT_UI_MODE {
+        start_ui_mode(mut state)
+        trigger_cue(.PopOff, state.store)
+    } else if bar_act == blurb_host.BAR_ACT_COPY_AGENT {
+        let bundle_items: Vec<CaptureItem> = []
+        for id in state.pin_stack.item_ids {
+            for item in state.store.items {
+                if item.id == id { bundle_items.push(item.clone()) }
+            }
+        }
+        if bundle_items.is_empty() && bid > 0 {
+            for item in state.store.items {
+                if item.id == bid { bundle_items.push(item.clone()) }
+            }
+        }
+        if !bundle_items.is_empty() {
+            let n = bundle_items.len()
+            let _ = copy_text_to_clipboard(format_agent_bundle(bundle_items))
+            state.status_banner = if n == 1 { "Copied 1 item for Agent" } else { "Copied $n items for Agent" }
+            state.banner_gen += 1
+            state.banner_expires_ms = blurb_host.SystemHost.epoch_ms() + 2800
+            state.banner_remaining = 1.0
+            trigger_cue(.Save, state.store)
+            inv = true
+        }
+    } else if bar_act == blurb_host.BAR_ACT_PROMOTE_TODO {
+        if bid > 0 {
+            let _ = state.store.promote_to_todo(bid)
+            let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
+        }
+        trigger_cue(.Check, state.store)
+        inv = true
+    } else if bar_act == blurb_host.BAR_ACT_ANNOTATE {
+        if bid > 0 {
+            reduce(mut state, Msg.OpenAnnotate { id: bid })
+        } else {
+            state.page = .Inbox
+        }
+        state.main_open = true
+        let _ = blurb_host.SystemHost.activate_app()
+        trigger_cue(.Tick, state.store)
+        inv = true
+    } else if bar_act == blurb_host.BAR_ACT_COPY {
+        if bid > 0 {
+            for item in state.store.items {
+                if item.id == bid {
+                    if item.image_path is .Some(p) && !p.is_empty() {
+                        let _ = copy_png_to_clipboard(p)
+                    }
+                }
+            }
+        }
+        trigger_cue(.Tick, state.store)
+    } else if bar_act == blurb_host.BAR_ACT_CYCLE_STACK {
+        if state.pin_stack.item_ids.len() > 1 {
+            state.pin_stack.selected_idx = (state.pin_stack.selected_idx + 1) % state.pin_stack.item_ids.len()
+            let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
+            state.capture_hud_id = nxt_id
+            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            trigger_cue(.Thock, state.store)
+        }
+    } else if bar_act == blurb_host.BAR_ACT_CYCLE_PREV {
+        let n = state.pin_stack.item_ids.len()
+        if n > 1 {
+            state.pin_stack.selected_idx = if state.pin_stack.selected_idx == 0 { n - 1 } else { state.pin_stack.selected_idx - 1 }
+            let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
+            state.capture_hud_id = nxt_id
+            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            trigger_cue(.Thock, state.store)
+        }
+    } else if bar_act == blurb_host.BAR_ACT_TOGGLE_PIN {
+        let _ = stack_toggle_pin_id(mut state.pin_stack, bid)
+        sync_native_burst(state)
+        trigger_cue(.Pin, state.store)
+    } else if bar_act == blurb_host.BAR_ACT_POP_ITEM {
+        if stack_pop_id(mut state.pin_stack, bid) {
+            let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
+            state.capture_hud_id = nxt_id
+            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+            trigger_cue(.Thock, state.store)
+        } else {
+            state.floating_hud_open = false
+            state.ui_mode_active = false
+            let _ = blurb_host.BarHost.hide()
+            let _ = blurb_host.BarHost.hide_stack()
+            trigger_cue(.Tick, state.store)
+        }
+    } else if bar_act == blurb_host.BAR_ACT_SELECT_ITEM {
+        let n = state.pin_stack.item_ids.len()
+        for i in 0..n {
+            if state.pin_stack.item_ids[i] == bid {
+                state.pin_stack.selected_idx = i
+                state.capture_hud_id = bid
+                present_native_bar(state, bid, state.store.capture_ui_style == .FloatingStack, false)
+                trigger_cue(.Tick, state.store)
+            }
+        }
+    } else if bar_act == blurb_host.BAR_ACT_CLEAR_UNPINNED {
+        if stack_clear_unpinned(mut state.pin_stack) {
+            let nxt_id = state.pin_stack.item_ids[state.pin_stack.selected_idx]
+            state.capture_hud_id = nxt_id
+            present_native_bar(state, nxt_id, state.store.capture_ui_style == .FloatingStack, false)
+        } else {
+            state.floating_hud_open = false
+            state.ui_mode_active = false
+            let _ = blurb_host.BarHost.hide()
+            let _ = blurb_host.BarHost.hide_stack()
+        }
+        trigger_cue(.Tick, state.store)
+    } else if bar_act == blurb_host.BAR_ACT_OPEN_INBOX {
+        state.main_open = true
+        state.page = .Inbox
+        let _ = blurb_host.SystemHost.activate_app()
+        inv = true
+    } else if bar_act == blurb_host.BAR_ACT_DISMISSED {
+        let _ = stack_clear_unpinned(mut state.pin_stack)
+        state.floating_hud_open = false
+        state.pin_stack.open = false
+        state.ui_mode_active = false
+    } else if bar_act == blurb_host.BAR_ACT_SET_DOCK {
+        state.store.pin_dock = PinDock.from_index(bid)
+        let _ = try { save_store(state.store)?; true } catch { std.sys.IoError { .. } => false }
+        inv = true
+    }
+    inv
+}

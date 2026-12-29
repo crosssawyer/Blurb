@@ -300,6 +300,30 @@ pub fn notch_ear_left<Msg>(mut v: ui.View<Msg>, key: str, size: f32, fill: ui.Co
     }
 }
 
+pub fn icon_crosshair<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.35)
+        let mid = size * 0.5
+        c.arc(ui.canvas.Pt.new(mid, mid), size * 0.28, 0.0, 6.283185, st)
+        c.line(ui.canvas.Pt.new(mid, size * 0.08), ui.canvas.Pt.new(mid, size * 0.26), st)
+        c.line(ui.canvas.Pt.new(mid, size * 0.74), ui.canvas.Pt.new(mid, size * 0.92), st)
+        c.line(ui.canvas.Pt.new(size * 0.08, mid), ui.canvas.Pt.new(size * 0.26, mid), st)
+        c.line(ui.canvas.Pt.new(size * 0.74, mid), ui.canvas.Pt.new(size * 0.92, mid), st)
+    }
+}
+
+pub fn icon_sparkles<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let st = stroke(ink, 1.35)
+        let cx = size * 0.44
+        let cy = size * 0.52
+        c.line(ui.canvas.Pt.new(cx, size * 0.16), ui.canvas.Pt.new(cx, size * 0.88), st)
+        c.line(ui.canvas.Pt.new(size * 0.10, cy), ui.canvas.Pt.new(size * 0.78, cy), st)
+        c.line(ui.canvas.Pt.new(size * 0.78, size * 0.14), ui.canvas.Pt.new(size * 0.78, size * 0.36), st)
+        c.line(ui.canvas.Pt.new(size * 0.67, size * 0.25), ui.canvas.Pt.new(size * 0.89, size * 0.25), st)
+    }
+}
+
 pub fn notch_ear_right<Msg>(mut v: ui.View<Msg>, key: str, size: f32, fill: ui.Color) {
     v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
         let tl = ui.canvas.Pt.new(0.0, 0.0)

@@ -83,3 +83,30 @@ test "formats shortcuts in Apple HIG order" {
     assert format_shortcut_keycaps("ctrl+alt+space") == "⌃⌥Space"
     assert format_shortcut_keycaps("n") == "N"
 }
+
+test "formats multi-item visual review bundle for agents" {
+    let a = CaptureItem {
+        id: 1
+        blurb: "Tighten left padding by 8px"
+        source_app: .Some("Chrome")
+        element_info: .Some("AXButton \"Submit\"")
+        image_path: .Some("/tmp/blurb-1.png")
+        image_width: 320
+        image_height: 88
+    }
+    let b = CaptureItem {
+        id: 2
+        blurb: "Swap background color on this frame"
+        source_app: .Some("QuickTime Player")
+        element_info: .Some("Region 640×360")
+        image_path: .Some("/tmp/blurb-2.png")
+        image_width: 640
+        image_height: 360
+    }
+    let md = format_agent_bundle([a, b])
+    assert md.starts_with("Visual review bundle (2 items):")
+    assert md.contains("[Chrome · AXButton \"Submit\" · 320×88]")
+    assert md.contains("Screenshot: /tmp/blurb-1.png")
+    assert md.contains("Note: Tighten left padding by 8px")
+    assert md.contains("2. [QuickTime Player · Region 640×360 · 640×360]")
+}

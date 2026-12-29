@@ -30,8 +30,8 @@ uint64_t blurb_mac_cursor_display(double *out, uint64_t cap);
 // ---- CoreAudio / AVAudioEngine procedural PCM output ----
 uint64_t blurb_mac_play_pcm_f32(const float *pcm, uint64_t n_frames, uint64_t sample_rate);
 
-// ---- Global CGEventTap hotkeys ----
-// slot: 1=Capture, 2=QuickNote, 3=ToggleInbox
+// ---- Global Carbon / Win32 hotkeys ----
+// slot: 1=Capture, 2=QuickNote, 3=ToggleInbox, 4=UiMode
 // mod_bits: bit0=Shift, bit1=Ctrl, bit2=Alt/Opt, bit3=Cmd
 uint64_t blurb_mac_hotkey_start(void);
 uint64_t blurb_mac_hotkey_stop(uint64_t handle);
@@ -45,9 +45,16 @@ uint64_t blurb_mac_status_set_badge(uint64_t handle, uint64_t open_count);
 uint64_t blurb_mac_status_poll(uint64_t handle);
 uint64_t blurb_mac_status_close(uint64_t handle);
 
-// ---- Native interactive capture reticle + ScreenCaptureKit PNG ----
+// ---- Native interactive capture reticle + UI Mode AX Inspector + ScreenCaptureKit PNG ----
 uint64_t blurb_mac_picker_open(void);
 uint64_t blurb_mac_picker_poll(uint64_t *out_display_id, uint64_t did_cap, double *out_rect, uint64_t rect_cap);
+uint64_t blurb_mac_ui_picker_open(void);
+uint64_t blurb_mac_ui_picker_poll(
+    uint64_t *out_display_id, uint64_t did_cap,
+    double *out_rect, uint64_t rect_cap,
+    uint8_t *out_meta, uint64_t meta_cap,
+    uint64_t *out_meta_len, uint64_t len_cap
+);
 uint64_t blurb_mac_capture_rect_png(
     uint64_t display_id,
     double x, double y, double w, double h,
@@ -69,7 +76,8 @@ uint64_t blurb_mac_update_check_start(const uint8_t *repo, uint64_t len);
 uint64_t blurb_mac_update_check_poll(uint8_t *out, uint64_t cap);
 
 // ---- Native Liquid Glass Floating Capture Bar & Square Floating Stack ----
-// Actions: 1=NoteSubmit, 2=PromoteTodo, 3=Annotate, 4=Copy, 5=CycleStack, 6=TogglePin, 7=OpenInbox, 8=Dismissed
+// Actions: 1=NoteSubmit, 2=PromoteTodo, 3=Annotate, 4=Copy, 5=CycleStack, 6=TogglePin, 7=OpenInbox,
+// 8=Dismissed, 9=SetDock, 10=PopItem, 11=SelectItem, 12=ClearUnpinned, 13=CyclePrev, 14=CopyAgent, 15=UiMode
 uint64_t blurb_mac_bar_show(
     uint64_t item_id,
     const uint8_t *png_path, uint64_t png_len,
@@ -95,6 +103,11 @@ uint64_t blurb_mac_stack_show(
     uint64_t dock_idx, uint64_t auto_hide_secs,
     uint64_t stack_count, uint64_t stack_idx,
     uint64_t accent_hex, uint64_t light_glass
+);
+uint64_t blurb_mac_stack_set_burst(
+    const uint64_t *item_ids, uint64_t count,
+    const uint64_t *pinned_flags, uint64_t pinned_cap,
+    const uint8_t *paths_nl, uint64_t paths_len
 );
 uint64_t blurb_mac_stack_hide(void);
 uint64_t blurb_mac_stack_snapshot(const uint8_t *out_png, uint64_t out_len, uint64_t light_glass);

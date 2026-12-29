@@ -136,7 +136,7 @@ NSImage *blurb_bar_load_thumb(NSString *path) {
     return bar_demo_thumb_image(NSMakeSize(288, 200));
 }
 
-static void draw_tinted_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSColor *fg, NSRect box) {
+void blurb_bar_draw_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSColor *fg, NSRect box) {
     NSImage *sym = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
     if (!sym) return;
     NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:w];
@@ -249,7 +249,7 @@ static void draw_tinted_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSCol
     else fg = [NSColor colorWithWhite:1.0 alpha:self.subtle ? (self.hovered ? 0.98 : 0.78) : 0.94];
 
     if (self.symbolName.length > 0 && self.label.length == 0) {
-        draw_tinted_symbol(self.symbolName, 13.0, NSFontWeightMedium, fg, b);
+        blurb_bar_draw_symbol(self.symbolName, 13.0, NSFontWeightMedium, fg, b);
         return;
     }
 
@@ -263,7 +263,7 @@ static void draw_tinted_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSCol
     CGFloat totW = symW + gap + lsz.width;
     CGFloat x = round((b.size.width - totW) * 0.5);
     if (self.symbolName.length > 0) {
-        draw_tinted_symbol(self.symbolName, 11.5, NSFontWeightMedium, fg, NSMakeRect(x, 0, symW, b.size.height));
+        blurb_bar_draw_symbol(self.symbolName, 11.5, NSFontWeightMedium, fg, NSMakeRect(x, 0, symW, b.size.height));
         x += symW + gap;
     }
     if (self.label.length > 0) {
@@ -468,7 +468,7 @@ static void draw_tinted_symbol(NSString *name, CGFloat pt, NSFontWeight w, NSCol
     [blurb_rgb_color(self.accentHex, 0.65) setStroke];
     pill.lineWidth = 0.85;
     [pill stroke];
-    draw_tinted_symbol(self.symbolName, 12.5, NSFontWeightSemibold, blurb_rgb_color(self.accentHex, 1.0), NSMakeRect(10.0, 0.0, 16.0, b.size.height));
+    blurb_bar_draw_symbol(self.symbolName, 12.5, NSFontWeightSemibold, blurb_rgb_color(self.accentHex, 1.0), NSMakeRect(10.0, 0.0, 16.0, b.size.height));
     NSDictionary *at = @{
         NSFontAttributeName: [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName: [NSColor whiteColor],

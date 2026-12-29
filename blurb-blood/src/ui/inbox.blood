@@ -72,6 +72,10 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
                     v.text("inb-upd-t", "Update $tag", act_lbl)
                 }
             }
+            draw_ghost_btn("inb-ui", p, Msg.StartUiMode, mut v) { mut v =>
+                icon_crosshair(mut v, "inb-ui-ic", 13.0, p.primary_top)
+                v.text("inb-ui-t", "UI Mode", nav_lbl)
+            }
             draw_ghost_btn("inb-set", p, Msg.GoPage { page: .Settings }, mut v) { mut v =>
                 icon_sliders(mut v, "inb-set-ic", 13.0, p.text_secondary)
                 v.text("inb-set-t", "Settings", nav_lbl)
@@ -208,6 +212,11 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
                                         .None => when
                                     }
                                     v.text("it-m-$id", src, item_meta)
+                                    if item.element_info is .Some(ei) && !ei.is_empty() {
+                                        v.row("it-elb-$id", ui.Box { style: tag_box, w: .Hug, h: .Fixed { pt: 19.0 }, pad: ui.Insets.xy(6.0, 0.0), align: .Center }) { mut v =>
+                                            v.text("it-el-$id", ei, tag_txt)
+                                        }
+                                    }
                                     for tag in item.tags {
                                         v.row("it-tgb-$id-$tag", ui.Box { style: tag_box, w: .Hug, h: .Fixed { pt: 19.0 }, pad: ui.Insets.xy(6.0, 0.0), align: .Center }) { mut v =>
                                             v.text("it-tg-$id-$tag", "#$tag", tag_txt)
@@ -219,8 +228,29 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
                                 }
                             }
 
-                            // Clean ghost icon actions on the right (matching Rune Blurb)
-                            v.row("it-acts-$id", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                            // Clean ghost icon actions on the right + Agent Bundle selector chip
+                            let is_sel = id_in_list(s.selected_ids, id)
+                            let sel_st = v.style(ui.Style {
+                                bg: .Some(if is_sel { p.primary_bot } else { ui.Color.clear() })
+                                hover_bg: .Some(if is_sel { p.primary_top } else { p.surface_hover })
+                                border: .Some(if is_sel { p.primary_top } else { p.border })
+                                border_w: 1.0
+                                radius: 6.0
+                                corners: .Squircle
+                                animate: true
+                                transition: .Curve(SPRING_SNAPPY)
+                            })
+                            let sel_lbl = v.style(ui.Style {
+                                color: .Some(if is_sel { p.primary_text } else { p.text_muted })
+                                font: ty.small
+                                text_trim: .Cap
+                            })
+                            v.row("it-acts-$id", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                v.row("it-sel-$id", ui.Box { style: sel_st, w: .Hug, h: .Fixed { pt: 24.0 }, pad: ui.Insets.xy(7.0, 0.0), gap: 4.0, align: .Center }) { mut v =>
+                                    v.on_click(Msg.ToggleSelectItem { id })
+                                    icon_sparkles(mut v, "it-seli-$id", 11.0, if is_sel { p.primary_text } else { p.text_muted })
+                                    v.text("it-selt-$id", if is_sel { "Picked" } else { "Agent" }, sel_lbl)
+                                }
                                 if item.has_image() {
                                     draw_ghost_btn("it-cp-$id", p, Msg.CopyItemImage { id }, mut v) { mut v =>
                                         icon_copy(mut v, "it-cpi-$id", 13.0, p.text_secondary)
@@ -257,19 +287,40 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
             }
         }
 
-        // Bottom subtle version + centered GPU Liquid Glass notification toast + Preview HUD
+        // Bottom subtle version + permission shortcut (if needed) + centered GPU Liquid Glass toast + Preview / Agent
         v.row("inb-foot", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
-            v.text("inb-ver", "Blurb $APP_VERSION", foot_st)
-            draw_gpu_toast(s, theme, p, ty, mut v)
-            v.row("inb-fr", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                if s.filter == .Done && s.store.done_count() > 0 {
-                    draw_ghost_btn("inb-clr", p, Msg.ClearCompleted, mut v) { mut v =>
-                        v.text("inb-clrt", "Clear Done", act_lbl)
+            v.row("inb-fl", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("inb-ver", "Blurb $APP_VERSION", foot_st)
+                if !s.perm_screen_cap || !s.perm_ax {
+                    let p_lbl = if !s.perm_screen_cap { "Allow Screen Recording" } else { "Allow UI Mode AX" }
+                    let p_kind = if !s.perm_screen_cap { blurb_host.PRIVACY_SCREEN_CAPTURE } else { blurb_host.PRIVACY_ACCESSIBILITY }
+                    draw_ghost_btn("inb-perm", p, Msg.OpenPrivacyPane { kind: p_kind }, mut v) { mut v =>
+                        v.rect("inb-pd", ui.Box { style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xF59E0B, 1.0)), corners: .Circle }), w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
+                        v.text("inb-pt", p_lbl, act_lbl)
                     }
                 }
-                draw_ghost_btn("inb-hud", p, Msg.ShowFloatingHud, mut v) { mut v =>
-                    icon_play(mut v, "inb-hudi", 9.0, p.text_muted)
-                    v.text("inb-hudt", "Preview HUD", act_lbl)
+            }
+            draw_gpu_toast(s, theme, p, ty, mut v)
+            v.row("inb-fr", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                if !s.selected_ids.is_empty() {
+                    let n_sel = s.selected_ids.len()
+                    draw_ghost_btn("inb-csel", p, Msg.ClearSelection, mut v) { mut v =>
+                        v.text("inb-cselt", "Clear", act_lbl)
+                    }
+                    draw_primary_icon_btn("inb-agcp", p, Msg.CopySelectedForAgent, mut v) { mut v =>
+                        icon_sparkles(mut v, "inb-agcpi", 12.0, p.primary_text)
+                        v.text("inb-agcpt", "Copy $n_sel for Agent", snap_lbl)
+                    }
+                } else {
+                    if s.filter == .Done && s.store.done_count() > 0 {
+                        draw_ghost_btn("inb-clr", p, Msg.ClearCompleted, mut v) { mut v =>
+                            v.text("inb-clrt", "Clear Done", act_lbl)
+                        }
+                    }
+                    draw_ghost_btn("inb-hud", p, Msg.ShowFloatingHud, mut v) { mut v =>
+                        icon_play(mut v, "inb-hudi", 9.0, p.text_muted)
+                        v.text("inb-hudt", "Preview HUD", act_lbl)
+                    }
                 }
             }
         }

@@ -63,7 +63,43 @@ pub struct CaptureItem {
     pub image_width: u32 = 0
     pub image_height: u32 = 0
     pub annotations: Vec<Annotation> = []
+    pub element_info: Option<str> = .None
     pub agent_notes: Option<str> = .None
+}
+
+// Formats 1..N captured elements/screenshots and their notes into a crisp, token-efficient
+// Markdown context bundle ready to paste (`⌘V`) into Antigravity, Claude Code, Cursor, or Codex.
+pub fn format_agent_bundle(items: Vec<CaptureItem>) -> str {
+    if items.is_empty() { return "" }
+    let out = "Visual review bundle (${items.len()} items):\n"
+    let idx: u64 = 0
+    for item in items {
+        idx += 1
+        let app = match item.source_app {
+            .Some(a) => if !a.is_empty() { a.clone() } else { "Desktop" }
+            .None => "Desktop"
+        }
+        let header = match item.element_info {
+            .Some(el) => if !el.is_empty() { "$app · $el" } else { app }
+            .None => app
+        }
+        let dims = if item.image_width > 0 && item.image_height > 0 {
+            " · ${item.image_width}×${item.image_height}"
+        } else {
+            ""
+        }
+        out.push("\n$idx. [$header$dims]\n")
+        if item.image_path is .Some(p) && !p.is_empty() {
+            out.push("   Screenshot: $p\n")
+        }
+        let note = item.blurb.trim()
+        if !note.is_empty() {
+            out.push("   Note: $note\n")
+        } else {
+            out.push("   Note: (no note attached)\n")
+        }
+    }
+    out
 }
 
 pub fn CaptureItem.has_image(item: CaptureItem) -> bool {
@@ -288,6 +324,7 @@ pub fn FontPreset.from_index(i: u64) -> FontPreset {
 @derive(Copy, Eq, Show, std.Json)
 pub enum BindSlot {
     Capture
+    UiMode
     QuickNote
     ToggleInbox
     HudNote
@@ -298,7 +335,7 @@ pub enum BindSlot {
 
 pub fn BindSlot.is_global(s: BindSlot) -> bool {
     match s {
-        .Capture | .QuickNote | .ToggleInbox => true
+        .Capture | .UiMode | .QuickNote | .ToggleInbox => true
         _ => false
     }
 }
@@ -306,6 +343,7 @@ pub fn BindSlot.is_global(s: BindSlot) -> bool {
 pub fn BindSlot.label(s: BindSlot) -> str {
     match s {
         .Capture => "Capture screen region"
+        .UiMode => "UI Mode (inspect & annotate)"
         .QuickNote => "Quick note"
         .ToggleInbox => "Toggle inbox window"
         .HudNote => "Attach note to latest capture"
@@ -318,6 +356,7 @@ pub fn BindSlot.label(s: BindSlot) -> str {
 @derive(Eq, Show, std.Json)
 pub struct Keybinds {
     pub capture: str = "alt+shift+s"
+    pub ui_mode: str = "alt+shift+u"
     pub quick_note: str = "alt+shift+n"
     pub toggle_inbox: str = "alt+shift+t"
     pub hud_note: str = "n"
@@ -329,6 +368,7 @@ pub struct Keybinds {
 pub fn Keybinds.get(kb: Keybinds, slot: BindSlot) -> str {
     match slot {
         .Capture => kb.capture.clone()
+        .UiMode => kb.ui_mode.clone()
         .QuickNote => kb.quick_note.clone()
         .ToggleInbox => kb.toggle_inbox.clone()
         .HudNote => kb.hud_note.clone()
@@ -346,6 +386,7 @@ pub fn Keybinds.set(mut kb: Keybinds, slot: BindSlot, value: str) {
     let v = value.clone()
     match slot {
         .Capture => kb.capture = move v
+        .UiMode => kb.ui_mode = move v
         .QuickNote => kb.quick_note = move v
         .ToggleInbox => kb.toggle_inbox = move v
         .HudNote => kb.hud_note = move v
