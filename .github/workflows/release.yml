@@ -35,13 +35,12 @@ jobs:
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
-          VER="${TAG#v}"
           mkdir -p release-out
-          ditto -c -k --sequesterRsrc --keepParent "blurb-blood/dist/Blurb.app" "release-out/Blurb-${VER}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "blurb-blood/dist/Blurb.app" "release-out/Blurb-${TAG}-macos-arm64.zip"
           DMG_STAGE="$(mktemp -d)"
           cp -R "blurb-blood/dist/Blurb.app" "$DMG_STAGE/"
           ln -s /Applications "$DMG_STAGE/Applications"
-          hdiutil create -volname "Blurb ${VER}" -srcfolder "$DMG_STAGE" -ov -format UDZO "release-out/Blurb-${VER}-macos-arm64.dmg"
+          hdiutil create -volname "Blurb ${TAG}" -srcfolder "$DMG_STAGE" -ov -format UDZO "release-out/Blurb-${TAG}-macos-arm64.dmg"
           rm -rf "$DMG_STAGE"
           ls -lh release-out
 
@@ -93,7 +92,7 @@ jobs:
           "$BLOOD" --db "$DB" test
           mkdir -p dist/win-stage ../release-out
           "$BLOOD" --db "$DB" build --release cmd/blurb -o dist/win-stage/Blurb.exe
-          "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${VER}-windows-x64.zip" -C dist/win-stage Blurb.exe
+          "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${TAG}-windows-x64.zip" -C dist/win-stage Blurb.exe
           ls -lh ../release-out
 
       - uses: actions/upload-artifact@v4
@@ -118,11 +117,36 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create GitHub Release
+      - name: Create or Update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" artifacts/* \
-            --title "Blurb ${GITHUB_REF_NAME}" \
-            --notes "Blurb ${GITHUB_REF_NAME} — Native Blood release for macOS (arm64) and Windows (x64)." \
-            --latest
+          cat > release-notes.md <<'EOF'
+          ## Blurb v1.0.0 — Rewritten in Blood (macOS & Windows 11)
+
+          Blurb **v1.0.0** is a complete native rewrite in **Blood** with native macOS **Clear Liquid Glass / AppKit** and **Windows 11 Win32 Obsidian Acrylic** backends.
+
+          ### Highlights
+          - **~6× Smaller & 0.0% Idle CPU** — `~2.1 MB` macOS ZIP (`~2.5 MB` DMG), native event-driven wakeup, zero webview/Electron overhead.
+          - **Clear Liquid Glass Floating Stack & Expandable Burst Tray** — minimal `224×156` default preview square, magnetic 5-corner dock (`1`–`5`), per-card Pin (`P`), smart pop-off (`×`), and active-session Burst Tray (`E`).
+          - **OS-Wide Hybrid UI Mode (`⌥⇧U`)** — snaps directly to live UI & web DOM elements across Chrome, Safari, Arc, Brave, Edge, Electron, and native macOS apps (zero browser extension), plus seamless drag marquee for video frames & canvases.
+          - **Copy for Agent Everywhere (`G`) & MCP `get_review_bundle`** — bundle screenshots, element metadata, and notes into clean Markdown ready to `⌘V` into Antigravity, Claude Code, Cursor, or Codex.
+          - **Sculpted MacBook Notch & Obsidian Island HUD** — authentic pitch-black `#000000` hardware notch pop-out + matching Top/Bottom Island pills in Standard or Compact density.
+          - **GPU Liquid Glass Prism Toasts, Live Permission Confirmation & Aperture Spark Icon** — Metal chromatic-rim in-app toasts, emerald `● Allowed` permission badges with instant live detection, and our new notch-free **Aperture Spark** icon.
+          - **First Native Windows 11 (`x64`) Build** — Win32 Obsidian Acrylic Floating Stack, Sculpted Island HUD, WIC PNG capture, global hotkeys, and system tray.
+
+          ### Downloads
+          - **macOS (Apple Silicon)**: `Blurb-v1.0.0-macos-arm64.dmg` or `Blurb-v1.0.0-macos-arm64.zip`
+          - **Windows 11 (x64)**: `Blurb-v1.0.0-windows-x64.zip`
+          - Verify integrity with `SHA256SUMS.txt`.
+          EOF
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" --notes-file release-notes.md --latest
+            gh release upload "${TAG}" artifacts/* --clobber
+          else
+            gh release create "${TAG}" artifacts/* \
+              --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" \
+              --notes-file release-notes.md \
+              --latest
+          fi
