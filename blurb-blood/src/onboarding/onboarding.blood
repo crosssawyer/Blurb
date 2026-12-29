@@ -61,12 +61,20 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
         if s.onboarding_step == 0 {
             v.text("w0-t", "Welcome to Blurb", title_st)
             v.text("w0-b", "Native macOS Clear Liquid Glass capture, privacy blur, quick notes & MCP to-do HUD — built in Blood.", body_st)
-            v.row("w0-kcs", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.row("w0-kcs", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 draw_keycap("w0-k1", "⌥⇧S  Capture", p, ty, mut v)
+                draw_keycap("w0-ku", "⌥⇧U  UI Mode", p, ty, mut v)
                 draw_keycap("w0-k2", "⌥⇧N  Quick Note", p, ty, mut v)
                 draw_keycap("w0-k3", "⌥⇧T  Inbox", p, ty, mut v)
             }
             v.col("w0-card", ui.Box { style: card_st, w: .Fill }) { mut v =>
+                draw_setting_row("w0-wf", "Workspace mode", "Keep To-Dos alongside Snaps, or run a clean dated Snaps History only", p, ty, mut v) { mut v =>
+                    draw_seg_track("w0-wf-t", p, mut v) { mut v =>
+                        draw_seg_item("wwf", "wwf-1", "To-Dos + Snaps", s.store.todos_enabled, 10.0, p, ty, if s.store.todos_enabled { Msg.DismissBanner } else { Msg.ToggleTodosEnabled }, mut v)
+                        draw_seg_item("wwf", "wwf-0", "Snaps History Only", !s.store.todos_enabled, 10.0, p, ty, if s.store.todos_enabled { Msg.ToggleTodosEnabled } else { Msg.DismissBanner }, mut v)
+                    }
+                }
+                h_seam(p, "w0-div", mut v)
                 draw_setting_row("w0-thm", "Surface theme", "Choose your look — Obsidian Garnet, Porcelain Liquid Glass, or aluminum", p, ty, mut v) { mut v =>
                     draw_seg_track("w0-thm-t", p, mut v) { mut v =>
                         draw_seg_item("wthm", "wt-3", "Obsidian", theme == .Obsidian, 7.0, p, ty, Msg.SetTheme { preset: .Obsidian }, mut v)
@@ -174,16 +182,16 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                 }
             }
         } else {
-            // Interactive Try-It Playground: post-capture hotkeys + pull-away drag demo
-            v.text("w3-t", "Pull away to drag · Press keys to act", title_st)
-            v.text("w3-b", "Grab the preview thumbnail to pull & drop into any app, or press a hotkey right after screenshotting.", sub_st)
-            v.row("w3-hk-row", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            // Interactive Try-It Playground: UI Mode (⌥⇧U) visual review loop + pull-away drag demo
+            v.text("w3-t", "UI Mode (⌥⇧U) · Pull-Away Drag · Instant Keys", title_st)
+            v.text("w3-b", "Click elements across Chrome, Safari, Electron & macOS apps (or drag any video frame), add notes, and Copy for Agent.", sub_st)
+            v.row("w3-hk-row", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                draw_keycap("w3-ku", "⌥⇧U  UI Mode", p, ty, mut v)
                 draw_keycap("w3-k1", "N  Note", p, ty, mut v)
-                draw_keycap("w3-k2", "T  To-Do", p, ty, mut v)
+                draw_keycap("w3-kg", "G  Copy Agent", p, ty, mut v)
                 draw_keycap("w3-k3", "C  Copy", p, ty, mut v)
                 draw_keycap("w3-k4", "A  Blur", p, ty, mut v)
                 draw_keycap("w3-k5", "P  Pin", p, ty, mut v)
-                draw_keycap("w3-k6", "1-5  Corner", p, ty, mut v)
             }
             let desk_st = v.style(ui.Style {
                 bg: .Some(p.panel_bot)
@@ -193,11 +201,11 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                 corners: .Squircle
                 clip_children: true
             })
-            let drop_st = v.style(ui.Style {
+            let ui_card_st = v.style(ui.Style {
                 bg: .Some(p.well)
                 border: .Some(if s.wizard_drag_tested { p.accent } else { p.border_strong })
-                border_w: 1.2
-                radius: 9.0
+                border_w: 1.1
+                radius: 10.0
                 corners: .Squircle
                 animate: true
                 transition: .Curve(SPRING_SNAPPY)
@@ -210,8 +218,10 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                 corners: .Squircle
                 pad: ui.Insets.all(10.0)
             })
-            v.row("w3-desk", ui.Box { style: desk_st, w: .Fill, h: .Fixed { pt: 214.0 }, pad: ui.Insets.all(18.0), gap: 18.0, align: .Center }) { mut v =>
-                v.col("w3-card", ui.Box { style: card_demo, w: .Fixed { pt: 204.0 }, h: .Fixed { pt: 158.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            let step_hdr = v.style(ui.Style { color: .Some(p.text), font: ty.body_medium, text_trim: .Cap })
+            let step_sub = v.style(ui.Style { color: .Some(p.text_muted), font: ty.small, text_trim: .Cap })
+            v.row("w3-desk", ui.Box { style: desk_st, w: .Fill, h: .Fixed { pt: 214.0 }, pad: ui.Insets.all(16.0), gap: 16.0, align: .Center }) { mut v =>
+                v.col("w3-card", ui.Box { style: card_demo, w: .Fixed { pt: 204.0 }, h: .Fixed { pt: 168.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
                     let th_st = v.style(ui.Style {
                         bg: .Some(ui.Color.from_rgb(0x1E2336, 1.0))
                         border: .Some(ui.Color.from_rgb(0x465278, 0.90))
@@ -220,11 +230,11 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                         corners: .Squircle
                         clip_children: true
                     })
-                    v.row("w3-th", ui.Box { style: th_st, w: .Fill, h: .Fixed { pt: 102.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.row("w3-th", ui.Box { style: th_st, w: .Fill, h: .Fixed { pt: 106.0 }, align: .Center, justify: .Center }) { mut v =>
                         v.on_drag({ ev =>
                             if ev.kind == .Start { .Some(Msg.WizardTestDrag) } else { .None }
                         })
-                        v.image("w3-th-img", ui.Size { w: 184.0, h: 102.0 }, ui.ImageId { raw: DEMO_PREVIEW_SLOT.to_u32() })
+                        v.image("w3-th-img", ui.Size { w: 184.0, h: 106.0 }, ui.ImageId { raw: DEMO_PREVIEW_SLOT.to_u32() })
                     }
                     v.row("w3-btns", ui.Box { w: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
                         v.button_styled("w3-b1", "Copy", tac_btn, Msg.WizardTestDrag)
@@ -235,13 +245,17 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
                         }
                     }
                 }
-                v.col("w3-drop", ui.Box { style: drop_st, w: .Fill, h: .Fixed { pt: 158.0 }, pad: ui.Insets.all(16.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-                    let drop_lbl = if s.wizard_drag_tested {
-                        "✓ Pop-off detent felt! Drag & drop works straight into Slack, Mail, Keynote & Finder."
-                    } else {
-                        "Grab the preview on the left to feel the pull-away drag — or click Live to test the real floating card."
+                v.col("w3-drop", ui.Box { style: ui_card_st, w: .Fill, h: .Fixed { pt: 168.0 }, pad: ui.Insets.all(14.0), gap: 9.0, justify: .Center }) { mut v =>
+                    v.row("w3-uh", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                        icon_crosshair(mut v, "w3-ui-ic", 13.0, p.primary_top)
+                        v.text("w3-ut", "How UI Mode works (⌥⇧U)", step_hdr)
                     }
-                    v.text("w3-dt", drop_lbl, body_st)
+                    v.text("w3-u1", "1. Hover & click any web/app element (or drag).", step_sub)
+                    v.text("w3-u2", "2. Type or dictate a note and press Return.", step_sub)
+                    v.text("w3-u3", "3. Click ✦ Copy for Agent (G) to paste in chat.", step_sub)
+                    if s.wizard_drag_tested {
+                        v.text("w3-dt", "✓ Pop-off drag detent felt — drop thumbnails straight into any app!", body_st)
+                    }
                 }
             }
         }
@@ -260,6 +274,10 @@ pub fn draw_onboarding_page(s: AppState, theme: ThemePreset, p: Palette, ty: Typ
         }
         v.row("wiz-fr", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
             if s.onboarding_step == 3 {
+                draw_ghost_btn("wiz-ui", p, Msg.StartUiMode, mut v) { mut v =>
+                    icon_crosshair(mut v, "wiz-uii", 13.0, p.primary_top)
+                    v.text("wiz-uit", "Try UI Mode (⌥⇧U)", nav_lbl)
+                }
                 draw_ghost_btn("wiz-cap", p, Msg.TriggerCapture, mut v) { mut v =>
                     icon_camera(mut v, "wiz-ci", 13.0, p.text_secondary)
                     v.text("wiz-ct", "Try Capture (⌥⇧S)", nav_lbl)

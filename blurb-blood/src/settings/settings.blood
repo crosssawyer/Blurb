@@ -330,6 +330,12 @@ pub fn draw_settings_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeS
                             }
                             h_seam(p, "sg-d3c", mut v)
                         }
+                        if str_contains_ci("To-Dos Snaps History quick notes mode", query) {
+                            draw_setting_row("sg-todo", "To-Dos & quick notes", "Turn off for a clean dated Snaps History only", p, ty, mut v) { mut v =>
+                                draw_on_off_btn("sg-todo-b", s.store.todos_enabled, p, ty, Msg.ToggleTodosEnabled, mut v)
+                            }
+                            h_seam(p, "sg-d3d", mut v)
+                        }
                         if str_contains_ci("Copy automatically clipboard", query) {
                             draw_setting_row("sg-ac", "Copy automatically", "Place captured regions straight onto clipboard", p, ty, mut v) { mut v =>
                                 draw_on_off_btn("sg-ac-b", s.store.auto_copy, p, ty, Msg.ToggleAutoCopy, mut v)

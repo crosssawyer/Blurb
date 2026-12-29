@@ -110,3 +110,9 @@ test "formats multi-item visual review bundle for agents" {
     assert md.contains("Note: Tighten left padding by 8px")
     assert md.contains("2. [QuickTime Player · Region 640×360 · 640×360]")
 }
+
+test "formats UTC calendar dates for snap history" {
+    assert format_unix_date(1_700_000_000) == "Nov 14, 2023"
+    assert format_unix_date(1_735_344_000) == "Dec 28, 2024"
+    assert format_unix_date(0) == ""
+}

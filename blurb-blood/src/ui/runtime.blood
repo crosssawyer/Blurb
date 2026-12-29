@@ -499,7 +499,7 @@ pub fn run_gui() -> u8 needs {
 
         // 5. Poll NSStatusBar menu bar item
         if status_h != 0 {
-            let oc = state.store.open_count()
+            let oc = if state.store.todos_enabled { state.store.open_count() } else { 0 }
             if oc != last_badge {
                 let _ = blurb_host.StatusHost.set_badge(status_h, oc)
                 last_badge = oc

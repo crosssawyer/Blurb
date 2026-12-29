@@ -290,6 +290,7 @@ pub enum Msg {
     ToggleSound
     ToggleExperimentalPin
     ToggleShowInDock
+    ToggleTodosEnabled
     StartRecordBind { slot: BindSlot }
     ApplyRecordedBind { accel: str }
     CancelRecordBind
@@ -323,9 +324,11 @@ pub enum Msg {
 
 pub fn AppState.initial(move store: StoreData, now_unix: u64, data_folder_label: str) -> AppState {
     let start_page = if store.onboarding_done { AppPage.Inbox } else { AppPage.Onboarding }
+    let start_filter = if store.todos_enabled { InboxFilter.Open } else { InboxFilter.Snaps }
     AppState {
         store: move store
         page: start_page
+        filter: start_filter
         now_unix
         data_folder_label: data_folder_label.clone()
     }
@@ -607,6 +610,12 @@ pub fn reduce(mut s: AppState, move msg: Msg) {
         .ToggleShowInDock => {
             s.store.show_in_dock = !s.store.show_in_dock
             s.pending_dock_sync = true
+            s.dirty = true
+            s.pending_cue = .Some(.Tick)
+        }
+        .ToggleTodosEnabled => {
+            s.store.todos_enabled = !s.store.todos_enabled
+            s.filter = if s.store.todos_enabled { .Open } else { .Snaps }
             s.dirty = true
             s.pending_cue = .Some(.Tick)
         }

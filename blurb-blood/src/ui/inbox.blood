@@ -62,8 +62,13 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
         v.row("inb-lpad", ui.Box { w: .Fixed { pt: 90.0 }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
         v.row("inb-brand", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.text("inb-title", "Blurb", brand_st)
-            let cnt = s.store.open_count()
-            let badge = if cnt == 1 { "·  1 open" } else { "·  $cnt open" }
+            let badge = if s.store.todos_enabled {
+                let cnt = s.store.open_count()
+                if cnt == 1 { "·  1 open" } else { "·  $cnt open" }
+            } else {
+                let cnt = s.store.snaps_count()
+                if cnt == 1 { "·  1 snap" } else { "·  $cnt snaps" }
+            }
             v.text("inb-cnt", badge, count_st)
         }
         v.row("inb-acts", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -88,21 +93,23 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
     }
     header_divider(theme, p, "inb-div", mut v)
 
-    // Centered Composer + Centered Segmented Tabs
+    // Composer (hidden in Snaps History Only mode) + Tabs/History header + Search
+    let active_filter = if s.store.todos_enabled { s.filter } else { InboxFilter.Snaps }
     v.col("inb-body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 22.0, right: 22.0, top: 16.0, bottom: 12.0 }, gap: 14.0 }) { mut v =>
-        // Full-width recessed "+ Add a to-do..." bar (Enter submits immediately!)
-        v.row("inb-comp", ui.Box { style: well_st, w: .Fill, h: .Fixed { pt: 40.0 }, pad: ui.Insets { left: 13.0, right: 6.0, top: 0.0, bottom: 0.0 }, gap: 6.0, align: .Center }) { mut v =>
-            icon_plus(mut v, "inb-plus", 13.0, p.text_muted)
-            v.field("inb-draft", "Add a to-do…", s.draft, ui.FieldSpec { style: input_st, w: .Fill }, { move next => Msg.DraftChange { value: move next } })
-            v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.SubmitNote)
-            if !s.draft.trim().is_empty() {
-                draw_primary_icon_btn("inb-add", p, Msg.SubmitNote, mut v) { mut v =>
-                    v.text("inb-add-t", "Add", snap_lbl)
+        if s.store.todos_enabled {
+            v.row("inb-comp", ui.Box { style: well_st, w: .Fill, h: .Fixed { pt: 40.0 }, pad: ui.Insets { left: 13.0, right: 6.0, top: 0.0, bottom: 0.0 }, gap: 6.0, align: .Center }) { mut v =>
+                icon_plus(mut v, "inb-plus", 13.0, p.text_muted)
+                v.field("inb-draft", "Add a to-do…", s.draft, ui.FieldSpec { style: input_st, w: .Fill }, { move next => Msg.DraftChange { value: move next } })
+                v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.SubmitNote)
+                if !s.draft.trim().is_empty() {
+                    draw_primary_icon_btn("inb-add", p, Msg.SubmitNote, mut v) { mut v =>
+                        v.text("inb-add-t", "Add", snap_lbl)
+                    }
                 }
             }
         }
 
-        // Centered To-Dos / Snaps / Done pill track + spring-animated expanding Search capsule (⌘F)
+        // Centered To-Dos / Snaps / Done pill track (or clean Capture History bar when To-Dos are off) + Search capsule (⌘F)
         let q_trim = s.inbox_search.trim()
         let srch_open = s.inbox_search_open || !q_trim.is_empty()
         let srch_pill = v.style(ui.Style {
@@ -126,11 +133,18 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
             transition: .Curve(SPRING_SNAPPY)
         })
         v.row("inb-tabs-row", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween }) { mut v =>
-            v.row("inb-tpad", ui.Box { style: row_anim, w: .Fixed { pt: if srch_open { 24.0 } else { 32.0 } }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
-            draw_seg_track("inb-seg", p, mut v) { mut v =>
-                draw_seg_item("inb-filt", "f-open", "To-Dos", s.filter == .Open, 18.0, p, ty, Msg.SelectFilter { index: 0 }, mut v)
-                draw_seg_item("inb-filt", "f-snaps", "Snaps", s.filter == .Snaps, 18.0, p, ty, Msg.SelectFilter { index: 1 }, mut v)
-                draw_seg_item("inb-filt", "f-done", "Done", s.filter == .Done, 18.0, p, ty, Msg.SelectFilter { index: 2 }, mut v)
+            if s.store.todos_enabled {
+                v.row("inb-tpad", ui.Box { style: row_anim, w: .Fixed { pt: if srch_open { 24.0 } else { 32.0 } }, h: .Fixed { pt: 1.0 } }) { mut _v => () }
+                draw_seg_track("inb-seg", p, mut v) { mut v =>
+                    draw_seg_item("inb-filt", "f-open", "To-Dos", s.filter == .Open, 18.0, p, ty, Msg.SelectFilter { index: 0 }, mut v)
+                    draw_seg_item("inb-filt", "f-snaps", "Snaps", s.filter == .Snaps, 18.0, p, ty, Msg.SelectFilter { index: 1 }, mut v)
+                    draw_seg_item("inb-filt", "f-done", "Done", s.filter == .Done, 18.0, p, ty, Msg.SelectFilter { index: 2 }, mut v)
+                }
+            } else {
+                v.row("inb-hist-hdr", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("inb-ht", "Snaps History", item_title)
+                    v.text("inb-hs", "·  Drag any thumbnail out or copy straight to clipboard", item_meta)
+                }
             }
             v.row(
                 "inb-srch-pill",
@@ -161,27 +175,31 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
         v.scroll("inb-scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             let shown: u64 = 0
             for item in s.store.items {
-                if matches_filter(item, s.filter) && matches_search(item, q_trim) { shown += 1 }
+                if matches_filter(item, active_filter) && matches_search(item, q_trim) { shown += 1 }
             }
             if shown > 0 {
                 let card_anim = v.style(ui.Style { animate: true, transition: .Curve(SPRING_SNAPPY), ..style_card(p) })
                 v.col("inb-card", ui.Box { style: card_anim, w: .Fill }) { mut v =>
                     let idx: u64 = 0
                     for item in s.store.items {
-                        if !matches_filter(item, s.filter) || !matches_search(item, q_trim) { continue }
+                        if !matches_filter(item, active_filter) || !matches_search(item, q_trim) { continue }
                         if idx > 0 { h_seam(p, "it-sep-$idx", mut v) }
                         idx += 1
                         let id = item.id
                         v.row("it-$id", ui.Box { style: row_anim, w: .Fill, pad: ui.Insets.xy(15.0, 13.0), gap: 13.0, align: .Center }) { mut v =>
-                            // Left tactile checkbox
-                            if item.is_todo {
-                                draw_checkbox("it-ck-$id", item.done, p, Msg.ToggleDone { id }, mut v)
-                            } else {
-                                draw_checkbox("it-pr-$id", false, p, Msg.PromoteToTodo { id }, mut v)
+                            // Left tactile checkbox (hidden when To-Dos are turned off for pure Snap History!)
+                            if s.store.todos_enabled {
+                                if item.is_todo {
+                                    draw_checkbox("it-ck-$id", item.done, p, Msg.ToggleDone { id }, mut v)
+                                } else {
+                                    draw_checkbox("it-pr-$id", false, p, Msg.PromoteToTodo { id }, mut v)
+                                }
                             }
 
                             // Rounded thumbnail preview (drag straight out into any app!)
                             if item.has_image() {
+                                let tw: f32 = if s.store.todos_enabled { 64.0 } else { 76.0 }
+                                let th: f32 = if s.store.todos_enabled { 44.0 } else { 52.0 }
                                 let thumb_box = v.style(ui.Style {
                                     bg: .Some(p.well)
                                     border: .Some(p.border_strong)
@@ -190,26 +208,32 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
                                     corners: .Squircle
                                     clip_children: true
                                 })
-                                v.row("it-drag-$id", ui.Box { style: thumb_box, w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 44.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.row("it-drag-$id", ui.Box { style: thumb_box, w: .Fixed { pt: tw }, h: .Fixed { pt: th }, align: .Center, justify: .Center }) { mut v =>
                                     v.on_drag({ ev =>
                                         if ev.kind == .Start { .Some(Msg.StartFileDrag { id }) } else { .None }
                                     })
                                     if has_uploaded_id(s.main_thumbs, id) {
-                                        v.image("it-img-$id", ui.Size { w: 64.0, h: 44.0 }, ui.ImageId { raw: item_thumb_slot(id).to_u32() })
+                                        v.image("it-img-$id", ui.Size { w: tw, h: th }, ui.ImageId { raw: item_thumb_slot(id).to_u32() })
                                     } else {
                                         v.text("it-png-$id", "PNG", count_st)
                                     }
                                 }
                             }
 
-                            // Title + metadata + #tag chips + optional agent notes
+                            // Title + date taken + relative time + dimensions + #tag chips + optional agent notes
                             v.col("it-mid-$id", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                                v.text("it-t-$id", item.display_title(), if item.done { item_done_title } else { item_title })
+                                v.text("it-t-$id", item.display_title(), if s.store.todos_enabled && item.done { item_done_title } else { item_title })
                                 v.row("it-meta-$id", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                                    let date_s = format_unix_date(item.created_unix)
                                     let when = item.relative_time_at(s.now_unix)
+                                    let time_s = if !date_s.is_empty() && (!s.store.todos_enabled || active_filter == .Snaps) {
+                                        "$date_s · $when"
+                                    } else {
+                                        when
+                                    }
                                     let src = match item.source_app {
-                                        .Some(a) => if !a.is_empty() { "$when  ·  $a" } else { when }
-                                        .None => when
+                                        .Some(a) => if !a.is_empty() { "$time_s  ·  $a" } else { time_s }
+                                        .None => time_s
                                     }
                                     v.text("it-m-$id", src, item_meta)
                                     if item.element_info is .Some(ei) && !ei.is_empty() {
@@ -275,6 +299,8 @@ pub fn draw_inbox_page(s: AppState, theme: ThemePreset, p: Palette, ty: TypeScal
                 v.col("inb-empty", ui.Box { w: .Fill, pad: ui.Insets.xy(20.0, 56.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
                     let empty_msg = if !q_trim.is_empty() {
                         "No matches for \"$q_trim\"."
+                    } else if !s.store.todos_enabled {
+                        "No captures in history yet. Press ⌥⇧S to snap or ⌥⇧U for UI Mode — drag thumbnails out anytime."
                     } else {
                         match s.filter {
                             .Open => "No open to-dos. Type above and press Enter, or press ⌥⇧S to snap."

@@ -123,6 +123,36 @@ pub fn CaptureItem.display_title(item: CaptureItem) -> str {
     "Note #${item.id}"
 }
 
+pub fn format_unix_date(unix_secs: u64) -> str {
+    if unix_secs == 0 { return "" }
+    // Howard Hinnant's exact civil-from-days algorithm (UTC calendar date, zero libc deps)
+    let z: i64 = (unix_secs / 86_400).to_i64() + 719_468
+    let era: i64 = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 }
+    let doe: u64 = (z - era * 146_097).to_u64()
+    let yoe: u64 = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let y: i64 = yoe.to_i64() + era * 400
+    let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: u64 = (5 * doy + 2) / 153
+    let d: u64 = doy - (153 * mp + 2) / 5 + 1
+    let m: u64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let yr: i64 = if m <= 2 { y + 1 } else { y }
+    let mon = match m {
+        1 => "Jan"
+        2 => "Feb"
+        3 => "Mar"
+        4 => "Apr"
+        5 => "May"
+        6 => "Jun"
+        7 => "Jul"
+        8 => "Aug"
+        9 => "Sep"
+        10 => "Oct"
+        11 => "Nov"
+        _ => "Dec"
+    }
+    "$mon $d, $yr"
+}
+
 pub fn CaptureItem.relative_time_at(item: CaptureItem, now: u64) -> str {
     let diff = if now > item.created_unix { now - item.created_unix } else { 0 }
     if diff < 60 {
@@ -491,6 +521,7 @@ pub struct StoreData {
     pub sound_profile: SoundProfile = .Classic
     pub experimental_pin: bool = false
     pub show_in_dock: bool = true
+    pub todos_enabled: bool = true
     pub retention_days: u64 = 7
     pub onboarding_done: bool = false
     pub keybinds: Keybinds = Keybinds {}

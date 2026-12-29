@@ -152,7 +152,7 @@ pub fn finalize_captured_file(
     }
     trigger_cue(.Shutter, s.store)
 
-    s.filter = if from_ui_mode { .Open } else { .Snaps }
+    s.filter = if from_ui_mode && s.store.todos_enabled { .Open } else { .Snaps }
     s.capture_hud_id = item.id
     s.capture_hud_dims = "${w}×${h}"
     s.capture_hud_src = match src_app {
