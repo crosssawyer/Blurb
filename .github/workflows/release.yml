@@ -129,15 +129,15 @@ jobs:
           Blurb **${TAG}** is built natively in **[Blood](https://github.com/anomalyco/blood)** with macOS **Clear Liquid Glass / AppKit** and **Windows 11 Win32 Obsidian Acrylic** backends — no Electron, no webview, \`0.0%\` idle CPU, and \`1.5 MB–2.7 MB\` downloads.
 
           ### Highlights in ${TAG}
-          - **Optional To-Dos → Clean Dated Snaps History Mode** — Turn off To-Dos in **Settings → General** or **Setup Wizard Step 1** for a pure, dated capture history (\`Dec 28, 2026 · 3m ago\`) with larger draggable thumbnails, zero to-do clutter, and instant drag-out / copy / edit / Copy for Agent.
-          - **Setup Wizard UI Mode (\`⌥⇧U\`) Walkthrough** — Streamlined 4-step wizard with a live 3-step **UI Mode** guide and 1-click \`Try UI Mode (⌥⇧U)\` launcher.
-          - **Smooth Dock Gliding** — Eliminated horizontal card jump when snapping the Floating Stack between corners.
-          - **OS-Wide Hybrid UI Mode (\`⌥⇧U\`) & Copy for Agent (\`G\`)** — Snaps magnetically to live web DOM & native UI elements across Chrome, Safari, Arc, Brave, Edge, Electron, and macOS apps (zero browser extension), bundles screenshots + notes into clean Markdown, and exposes \`get_review_bundle\` via MCP.
-          - **Clear Liquid Glass Floating Stack, Sculpted MacBook Notch & Aperture Spark Icon** — Minimal \`224×156\` preview square, expandable Burst Tray, authentic \`#000000\` notch housing, GPU Liquid Glass Prism toasts, and live emerald permission confirmation.
+          - **Windows 11 Native Parity Overhaul** — Eliminated the background Command Prompt window (\`IMAGE_SUBSYSTEM_WINDOWS_GUI\` PE patch with full CLI & piped MCP support), fixed native \`─ □ ✕\` titlebar overlap so **Settings** & **Snap** are 100% clickable, upgraded Windows typography to crisp \`Segoe UI Variable Text\`, and built a full high-DPI **Windows 11 Obsidian Acrylic Floating Stack** & **Sculpted Island HUD** with real WIC PNG live previews, hover 5-corner dock, expandable Burst Tray, and inline quick-note editor.
+          - **Sparkle-Style In-App Update Banner & Checker** — Quiet background + on-demand **Check Now** in **Settings → General** against GitHub Releases with proper semver comparison and a dismissible Liquid Glass update banner.
+          - **1-Click Checkboxes** — Non-todo Snaps now use an explicit \`+ To-Do\` button so checkboxes always toggle on the first click.
+          - **Optional To-Dos → Clean Dated Snaps History Mode**, **OS-Wide Hybrid UI Mode (\`⌥⇧U\`) & Copy for Agent (\`G\`)**, **Clear Liquid Glass Floating Stack**, **Sculpted MacBook Notch**, and **Aperture Spark Icon**.
 
           ### Downloads
           - **macOS (Apple Silicon · macOS 13+)**: \`Blurb-${TAG}-macos-arm64.dmg\` or \`Blurb-${TAG}-macos-arm64.zip\`
-          - **Windows 11 (x64)**: \`Blurb-${TAG}-windows-x64.zip\`
+            - *Unsigned OSS build tip:* if macOS Gatekeeper blocks opening a browser download, run \`xattr -cr /Applications/Blurb.app\` once (or **System Settings → Privacy & Security → Open Anyway**).
+          - **Windows 11 (x64)**: \`Blurb-${TAG}-windows-x64.zip\` *(click **More info → Run anyway** if SmartScreen prompts on first launch)*.
           - Verify integrity with \`SHA256SUMS.txt\`.
           EOF
           if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
