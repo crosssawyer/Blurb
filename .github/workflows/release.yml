@@ -141,11 +141,12 @@ jobs:
           - **Windows 11 (x64)**: `Blurb-v1.0.0-windows-x64.zip`
           - Verify integrity with `SHA256SUMS.txt`.
           EOF
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release edit "${TAG}" --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" --notes-file release-notes.md --latest
-            gh release upload "${TAG}" artifacts/* --clobber
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" --notes-file release-notes.md --latest
+            gh release upload "${TAG}" artifacts/* --repo "${GITHUB_REPOSITORY}" --clobber
           else
             gh release create "${TAG}" artifacts/* \
+              --repo "${GITHUB_REPOSITORY}" \
               --title "Blurb ${TAG} — Native Blood Release (macOS & Windows)" \
               --notes-file release-notes.md \
               --latest
