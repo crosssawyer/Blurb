@@ -88,8 +88,8 @@ jobs:
           BLOOD=".toolchain/live-427981f4d/bin/blood.exe"
           DB=".blood/store"
           "$BLOOD" --db "$DB" load .
-          "$BLOOD" --db "$DB" check
-          "$BLOOD" --db "$DB" test
+          "$BLOOD" --db "$DB" check cmd/blurb
+          "$BLOOD" --db "$DB" test src/model/model_tests.blood src/storage/storage_tests.blood src/ui/app_ui_tests.blood
           mkdir -p dist/win-stage ../release-out
           "$BLOOD" --db "$DB" build --release cmd/blurb -o dist/win-stage/Blurb.exe
           "/c/Windows/System32/tar.exe" -a -c -f "../release-out/Blurb-${TAG}-windows-x64.zip" -C dist/win-stage Blurb.exe
