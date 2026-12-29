@@ -513,7 +513,7 @@ pub fn draw_win_note(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn resolve_geist_fonts() -> Option<(str, str)> needs { std.sys.Fs, blurb_host.SystemHost } {
+pub fn resolve_geist_fonts() -> Option<(str, str, str, str)> needs { std.sys.Fs, blurb_host.SystemHost } {
     let exe = blurb_host.exe_dir()
     let dirs: Vec<str> = []
     if !exe.is_empty() {
@@ -523,10 +523,17 @@ pub fn resolve_geist_fonts() -> Option<(str, str)> needs { std.sys.Fs, blurb_hos
     dirs.push("assets/fonts")
     dirs.push("blurb-blood/assets/fonts")
     for d in dirs {
-        let reg = "$d/geist.ttf"
-        let mono = "$d/geist-mono.ttf"
-        let ok = try { std.sys.Fs.exists(reg)? && std.sys.Fs.exists(mono)? } catch { std.sys.IoError { .. } => false }
-        if ok { return .Some((reg, mono)) }
+        let reg = "$d/Geist-Regular.ttf"
+        let med = "$d/Geist-Medium.ttf"
+        let semi = "$d/Geist-SemiBold.ttf"
+        let mono = "$d/GeistMono-Regular.ttf"
+        let ok = try {
+            std.sys.Fs.exists(reg)?
+                && std.sys.Fs.exists(med)?
+                && std.sys.Fs.exists(semi)?
+                && std.sys.Fs.exists(mono)?
+        } catch { std.sys.IoError { .. } => false }
+        if ok { return .Some((reg, med, semi, mono)) }
     }
     .None
 }

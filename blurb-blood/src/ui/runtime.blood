@@ -160,10 +160,10 @@ pub fn run_gui() -> u8 needs {
     let update_manual = false
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
-    if resolve_geist_fonts() is .Some((g_reg, g_mono)) {
-        runner.font(FACE_GEIST_REG, g_reg.clone(), 0u8)
-        runner.font(FACE_GEIST_MED, g_reg.clone(), 1u8)
-        runner.font(FACE_GEIST_SEMI, g_reg.clone(), 2u8)
+    if resolve_geist_fonts() is .Some((g_reg, g_med, g_semi, g_mono)) {
+        runner.font(FACE_GEIST_REG, g_reg, 0u8)
+        runner.font(FACE_GEIST_MED, g_med, 1u8)
+        runner.font(FACE_GEIST_SEMI, g_semi, 2u8)
         runner.font(FACE_GEIST_MONO, g_mono, 0u8)
         state.has_geist = true
     }
@@ -677,10 +677,10 @@ pub fn render_verification_shots(out_dir: str) -> u8 needs { std.sys.Fs, ui.Wind
     state.capture_hud_src = "Captured from Chrome"
     let runner = ui.app.Runner.open<WinId, Msg>()
     defer runner.close()
-    if resolve_geist_fonts() is .Some((g_reg, g_mono)) {
-        runner.font(FACE_GEIST_REG, g_reg.clone(), 0u8)
-        runner.font(FACE_GEIST_MED, g_reg.clone(), 1u8)
-        runner.font(FACE_GEIST_SEMI, g_reg.clone(), 2u8)
+    if resolve_geist_fonts() is .Some((g_reg, g_med, g_semi, g_mono)) {
+        runner.font(FACE_GEIST_REG, g_reg, 0u8)
+        runner.font(FACE_GEIST_MED, g_med, 1u8)
+        runner.font(FACE_GEIST_SEMI, g_semi, 2u8)
         runner.font(FACE_GEIST_MONO, g_mono, 0u8)
         state.has_geist = true
     }
